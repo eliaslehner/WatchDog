@@ -70,7 +70,7 @@ class BaseAgent(ABC):
                 continue
             if any(part in ignore for part in rel.parts):
                 continue
-            if item.name in SCANNABLE_NAMES or item.suffix.lower() in exts:
+            if item.name in SCANNABLE_NAMES or item.name.startswith('.env.') or item.suffix.lower() in exts:
                 results.append(item)
         return results
 

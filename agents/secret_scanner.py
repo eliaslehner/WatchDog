@@ -6,7 +6,7 @@ from models import Finding, Severity
 
 HIGH_CONFIDENCE = [
     ("AWS Access Key", re.compile(r'AKIA[0-9A-Z]{16}')),
-    ("GitHub Token", re.compile(r'gh[ps]_[A-Za-z0-9_]{36,}')),
+    ("GitHub Token", re.compile(r'gh[pousr]_[A-Za-z0-9_]{36,}')),
     ("GitLab Token", re.compile(r'glpat-[A-Za-z0-9\-_]{20,}')),
     ("Slack Token", re.compile(r'xox[bpors]-[A-Za-z0-9\-]+')),
     ("Stripe Secret Key", re.compile(r'sk_(test|live)_[A-Za-z0-9]{20,}')),
@@ -32,7 +32,8 @@ MEDIUM_CONFIDENCE = [
         r'(?i)(?:auth_token|access_token|bearer_token)\s*[:=]\s*["\']([^"\']{8,})["\']'
     )),
     ("Database connection string", re.compile(
-        r'(?:postgres|mysql|mongodb|redis|amqp)://[^\s"\'<>]+:[^\s"\'<>]+@'
+        r'(?i)(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqp)://'
+        r'[^\s"\'<>:/@]*:([^\s"\'<>/]+)@'
     )),
     ("JWT token", re.compile(
         r'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'
@@ -43,10 +44,41 @@ MEDIUM_CONFIDENCE = [
 ]
 
 PLACEHOLDER = re.compile(
-    r'(?i)(?:example|placeholder|your[-_]?|changeme|fixme|todo|xxx|'
-    r'test[-_]?|fake|dummy|mock|sample|replace|insert|put[-_]?your|'
-    r'<[^>]+>|\$\{|process\.env|os\.environ|ENV\[)'
+    r'(?i)(?:(?:example|placeholder|your|changeme|fixme|todo|x{3,}|test|fake|'
+    r'dummy|mock|sample|replace|insert|put[-_]your|redacted)(?:[-_ ][\w -]*)?|'
+    r'<[^>]+>|\$\{[^}]+\}|\$\w+|(?:process\.env|os\.environ|ENV)(?:\.|\[).*)'
 )
+
+# Exclude only the published AWS examples, not random keys containing "example".
+DOCUMENTATION_KEYS = {
+    'AKIAIOSFODNN7EXAMPLE',
+    'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+    'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY',
+}
+
+
+def is_placeholder(value: str) -> bool:
+    return value in DOCUMENTATION_KEYS or bool(PLACEHOLDER.fullmatch(value))
+
+
+def secret_matches(line: str):
+    """Return labels and offsets only. Never copy a source line into a finding."""
+    for label, pattern in HIGH_CONFIDENCE:
+        for match in pattern.finditer(line):
+            if not is_placeholder(match.group()):
+                yield Severity.CRITICAL, label, match.start() + 1
+    for label, pattern in MEDIUM_CONFIDENCE:
+        for match in pattern.finditer(line):
+            value = match.group(1) if match.lastindex else match.group()
+            if not is_placeholder(value) and not any(p.fullmatch(value) for _, p in HIGH_CONFIDENCE):
+                yield Severity.WARNING, label, match.start() + 1
+
+
+def redact(text: str) -> str:
+    """Defense in depth for recognizable tokens in metadata or model responses."""
+    for _, pattern in HIGH_CONFIDENCE + MEDIUM_CONFIDENCE:
+        text = pattern.sub("[redacted]", text)
+    return text
 
 SKIP_FILES = {
     'package-lock.json', 'yarn.lock', 'poetry.lock', 'Cargo.lock',
@@ -63,40 +95,9 @@ class SecretScanner(BaseAgent):
             if fpath.name in SKIP_FILES:
                 continue
             for line_no, line in self.read_lines(fpath):
-                findings.extend(self._check_line(fpath, line_no, line))
-        return findings
-
-    def _check_line(self, fpath, line_no, line):
-        findings = []
-        stripped = line.strip()
-
-        for label, pattern in HIGH_CONFIDENCE:
-            match = pattern.search(line)
-            if match:
-                if PLACEHOLDER.search(match.group(0)):
-                    continue
-                findings.append(Finding(
-                    severity=Severity.CRITICAL,
-                    scanner=self.name,
-                    file_path=self.rel_path(fpath),
-                    line=line_no,
-                    description=f"{label} detected",
-                    context=stripped[:120],
-                ))
-
-        for label, pattern in MEDIUM_CONFIDENCE:
-            match = pattern.search(line)
-            if match:
-                value = match.group(1) if match.lastindex else match.group(0)
-                if PLACEHOLDER.search(value):
-                    continue
-                findings.append(Finding(
-                    severity=Severity.WARNING,
-                    scanner=self.name,
-                    file_path=self.rel_path(fpath),
-                    line=line_no,
-                    description=f"{label}",
-                    context=stripped[:120],
-                ))
-
+                for severity, label, column in secret_matches(line):
+                    findings.append(Finding(
+                        severity, self.name, self.rel_path(fpath), line_no,
+                        f"{label} detected", context="[redacted]", column=column,
+                    ))
         return findings

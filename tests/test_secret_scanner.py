@@ -64,3 +64,21 @@ def test_ignores_env_references():
         scanner = SecretScanner(tmp)
         findings = scanner.scan()
         assert len(findings) == 0
+
+
+def test_redis_and_token_variants_are_not_filtered_by_substrings(tmp_path):
+    values = ["gh" + kind + "_testfakeexample" + "0" * 21 for kind in "pousr"]
+    values += ["redis://:password123@cache.invalid", "sk_test_" + "x" * 24]
+    (tmp_path / "config.py").write_text("\n".join(values))
+    findings = SecretScanner(str(tmp_path)).scan()
+    assert len(findings) == len(values)
+    assert all(f.context == "[redacted]" for f in findings)
+
+
+def test_documentation_examples_are_not_credentials(tmp_path):
+    (tmp_path / "sample.py").write_text(
+        'AWS_ACCESS_KEY_ID="AKIAIOSFODNN7EXAMPLE"\n'
+        'AWS_SECRET_ACCESS_KEY="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"\n'
+        'DATABASE_URL="redis://:placeholder@cache.invalid"'
+    )
+    assert not SecretScanner(str(tmp_path)).scan()
