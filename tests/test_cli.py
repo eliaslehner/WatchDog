@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -144,3 +147,22 @@ def test_codequality_artifact_on_failure_in_subproject(tmp_path, monkeypatch):
     data = json.loads(report.read_text(encoding="utf-8"))
     assert data[0]["location"]["path"] == "demo app/package.json"
     assert data[0]["severity"] == "blocker"
+
+
+def test_redirected_markdown_is_utf8_on_legacy_windows_code_pages(tmp_path):
+    (tmp_path / "設定.py").write_text("DEBUG=True\n")
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).parents[1] / "watchdog.py"),
+            "scan",
+            str(tmp_path),
+            "--no-reasoning",
+            "--output",
+            "gitlab",
+        ],
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+        capture_output=True,
+        check=True,
+    )
+    assert "設定.py" in result.stdout.decode("utf-8")

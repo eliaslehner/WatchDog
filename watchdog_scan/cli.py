@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+from io import TextIOWrapper
 from pathlib import Path
 
 import click
@@ -14,6 +15,10 @@ from watchdog_scan.reporters.pipeline import format_gitlab_report, get_exit_code
 @click.group()
 def cli():
     """WatchDog — security scanner for leaked credentials and misconfigs."""
+    # Redirected Windows output can default to a legacy code page, even when
+    # the interactive terminal supports Unicode.
+    if isinstance(sys.stdout, TextIOWrapper) and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
 
 
 @cli.command()

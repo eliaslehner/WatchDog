@@ -59,7 +59,7 @@ def _format_finding(f: Finding) -> str:
         if f.column:
             location += f":{f.column}"
 
-    lines = [f"- {emoji} **{_literal(f.description)}** ({_literal(f.scanner)})"]
+    lines = [f"- {emoji} **{_literal(f.description)}** ({_literal(f.scanner)})  "]
     lines.append(f"  `{location}`")
 
     if f.reasoning:
