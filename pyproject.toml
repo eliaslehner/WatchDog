@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "watchdog-repo-scan"
+version = "0.1.0"
+description = "Local project checks for credentials, client exposure and risky configuration"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+test = ["pytest>=8.4"]
+
+[project.scripts]
+watchdog-scan = "watchdog_scan.cli:cli"
+
+[project.urls]
+Repository = "https://github.com/eliaslehner/WatchDog"
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["watchdog_scan", "watchdog_scan.*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+extend-exclude = ["gitlab/test-app", "tests/fixtures"]

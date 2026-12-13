@@ -1,8 +1,8 @@
 import json
 
-from models import Finding, Severity
-from reporters.gitlab_mr import format_mr_comment
-from reporters.pipeline import get_exit_code, format_gitlab_report
+from watchdog_scan.models import Finding, Severity
+from watchdog_scan.reporters.gitlab_mr import format_mr_comment
+from watchdog_scan.reporters.pipeline import format_gitlab_report, get_exit_code
 
 
 def _findings():
@@ -14,6 +14,7 @@ def _findings():
 
 
 # --- MR comment ---
+
 
 def test_mr_comment_has_header():
     comment = format_mr_comment(_findings())
@@ -65,6 +66,7 @@ def test_mr_comment_info_in_details():
 
 # --- Pipeline ---
 
+
 def test_exit_code_critical():
     assert get_exit_code(_findings()) == 1
 
@@ -79,6 +81,7 @@ def test_exit_code_empty():
 
 
 # --- Code Quality report ---
+
 
 def test_codequality_valid_json():
     report = format_gitlab_report(_findings())
@@ -121,7 +124,7 @@ def test_distinct_issues_on_the_same_line_have_stable_fingerprints():
 
 
 def test_console_wraps_paths_and_handles_literal_brackets(capsys, monkeypatch):
-    from reporters.console import print_findings
+    from watchdog_scan.reporters.console import print_findings
 
     monkeypatch.setenv("COLUMNS", "80")
     path = "src/" + "part/" * 16 + "[route]/settings.py"

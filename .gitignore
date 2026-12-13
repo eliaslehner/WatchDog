@@ -11,6 +11,8 @@ dist/
 build/
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+output/playwright/
 watchdog-report.json
 
 # These demo files contain only synthetic values. Keep other local data ignored.

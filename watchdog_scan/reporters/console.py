@@ -3,7 +3,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from models import Finding
+from watchdog_scan.models import Finding
 
 SEVERITY_STYLES = {
     "critical": "red bold",
@@ -33,7 +33,9 @@ def print_findings(findings: list[Finding], verbose: bool = False):
     warning_count = sum(1 for f in findings if f.severity.value == "warning")
     info_count = sum(1 for f in findings if f.severity.value == "info")
 
-    summary = f"  {len(findings)} finding(s): {critical_count} critical, {warning_count} warning, {info_count} info"
+    summary = (
+        f"  {len(findings)} finding(s): {critical_count} critical, {warning_count} warning, {info_count} info"
+    )
     if critical_count:
         console.print(f"\n[red bold]{summary}[/red bold]")
         console.print("[red]  Scan failed (exit code 1).[/red]\n")

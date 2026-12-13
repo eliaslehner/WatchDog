@@ -1,4 +1,5 @@
 """Small offline advisory set. Compare declarations, never resolve or install target packages."""
+
 import json
 import re
 
@@ -7,8 +8,8 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from semantic_version import NpmSpec, Version
 
-from agents.base import BaseAgent
-from models import Finding, Severity
+from watchdog_scan.agents.base import BaseAgent
+from watchdog_scan.models import Finding, Severity
 
 # Each Python entry is an advisory ID and a union of PEP 440 specifier sets.
 PYTHON_ADVISORIES = {
@@ -33,7 +34,7 @@ NPM_ADVISORIES = {
     "faker": ("Broken release", ("6.6.6",)),
     "node-ipc": ("CVE-2022-23812", ("10.1.1", "10.1.2")),
 }
-WILDCARD = re.compile(r"(?:\*|latest|x|(?:\d+\.){1,2}[x*])", re.I)
+WILDCARD = re.compile(r"(?:\*|latest|x|(?:\d+\.){1,2}[x*])", re.IGNORECASE)
 NPM_KEY = re.compile(r'"([@\w./-]+)"\s*:\s*"')
 EXACT_NPM = re.compile(r"[=v]?\s*\d+\.\d+\.\d+(?:[-+][\w.+-]+)?")
 
@@ -74,8 +75,14 @@ class DepChecker(BaseAgent):
                 spec = spec.strip()
                 line, column = locations.get(name, (0, 0))
                 if WILDCARD.fullmatch(spec):
-                    yield Finding(Severity.WARNING, self.name, path, line,
-                                  f"Unpinned dependency '{name}'", column=column)
+                    yield Finding(
+                        Severity.WARNING,
+                        self.name,
+                        path,
+                        line,
+                        f"Unpinned dependency '{name}'",
+                        column=column,
+                    )
                 if name not in NPM_ADVISORIES:
                     continue
                 advisory, releases = NPM_ADVISORIES[name]
@@ -88,9 +95,15 @@ class DepChecker(BaseAgent):
                         continue
                 exact = not releases or EXACT_NPM.fullmatch(spec)
                 yield Finding(
-                    Severity.CRITICAL if exact else Severity.WARNING, self.name, path, line,
-                    (f"Known affected release of '{name}' ({advisory})" if exact
-                     else f"Range for '{name}' allows an affected release ({advisory})"),
+                    Severity.CRITICAL if exact else Severity.WARNING,
+                    self.name,
+                    path,
+                    line,
+                    (
+                        f"Known affected release of '{name}' ({advisory})"
+                        if exact
+                        else f"Range for '{name}' allows an affected release ({advisory})"
+                    ),
                     column=column,
                 )
 
@@ -117,9 +130,15 @@ class DepChecker(BaseAgent):
                     affected = False  # arbitrary equality (===) cannot be ordered
                 if affected:
                     yield Finding(
-                        Severity.WARNING if exact else Severity.INFO, self.name, path, line,
-                        (f"Known affected version of '{name}' ({advisory})" if exact
-                         else f"Requirement for '{name}' allows affected versions ({advisory})"),
+                        Severity.WARNING if exact else Severity.INFO,
+                        self.name,
+                        path,
+                        line,
+                        (
+                            f"Known affected version of '{name}' ({advisory})"
+                            if exact
+                            else f"Requirement for '{name}' allows affected versions ({advisory})"
+                        ),
                     )
             if not spec:
                 yield Finding(Severity.WARNING, self.name, path, line, f"Unpinned dependency: '{name}'")

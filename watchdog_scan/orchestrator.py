@@ -1,16 +1,15 @@
 import json
 from pathlib import Path
 
-from agents.secret_scanner import SecretScanner
-from agents.scope import select_files
-from agents.client_exposure import ClientExposureAnalyzer
-from agents.env_tracer import EnvTracer
-from agents.config_checker import ConfigChecker
-from agents.iac_scanner import IacScanner
-from agents.dep_checker import DepChecker
-from agents.artifact_inspector import ArtifactInspector
-from models import Finding
-
+from watchdog_scan.agents.artifact_inspector import ArtifactInspector
+from watchdog_scan.agents.client_exposure import ClientExposureAnalyzer
+from watchdog_scan.agents.config_checker import ConfigChecker
+from watchdog_scan.agents.dep_checker import DepChecker
+from watchdog_scan.agents.env_tracer import EnvTracer
+from watchdog_scan.agents.iac_scanner import IacScanner
+from watchdog_scan.agents.scope import select_files
+from watchdog_scan.agents.secret_scanner import SecretScanner
+from watchdog_scan.models import Finding
 
 SCANNER_MAP = {
     "secrets": SecretScanner,
@@ -92,7 +91,8 @@ def run_scan(
     deduped = list(unique.values())
 
     if reasoning:
-        from reasoning.claude_client import ClaudeClient
+        from watchdog_scan.reasoning.claude_client import ClaudeClient
+
         client = ClaudeClient()
         deduped = client.enrich_findings(deduped, framework=framework, target=target)
 

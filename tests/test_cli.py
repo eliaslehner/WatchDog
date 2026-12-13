@@ -4,7 +4,7 @@ from pathlib import Path
 
 from click.testing import CliRunner
 
-from watchdog import cli
+from watchdog_scan.cli import cli
 
 FIXTURE = str(Path(__file__).parent / "fixtures" / "vulnerable_project")
 
@@ -88,9 +88,18 @@ def test_list_scanners():
 def test_machine_formats_have_no_framework_banner(tmp_path):
     for framework in ("go", "django", "nextjs"):
         for output in ("json", "codequality", "gitlab"):
-            result = CliRunner().invoke(cli, [
-                "scan", str(tmp_path), "--no-reasoning", "--framework", framework, "--output", output,
-            ])
+            result = CliRunner().invoke(
+                cli,
+                [
+                    "scan",
+                    str(tmp_path),
+                    "--no-reasoning",
+                    "--framework",
+                    framework,
+                    "--output",
+                    output,
+                ],
+            )
             assert result.exit_code == 0
             if output == "gitlab":
                 assert result.stdout.startswith("## WatchDog")
@@ -104,7 +113,7 @@ def test_offline_by_default_and_no_raw_source_in_reports(tmp_path, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "never-used")
     (tmp_path / "Dockerfile").write_text("ENV DB_PASSWORD=private_value_123 # private_comment")
     (tmp_path / "settings.py").write_text('DEBUG=True  # private_comment\npassword="private_value_123"')
-    with patch("reasoning.claude_client.ClaudeClient") as client:
+    with patch("watchdog_scan.reasoning.claude_client.ClaudeClient") as client:
         for output in ("json", "codequality", "gitlab", "console"):
             result = CliRunner().invoke(cli, ["scan", str(tmp_path), "--output", output, "-v"])
             assert result.exit_code == 1

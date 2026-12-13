@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from agents.iac_scanner import IacScanner
-from models import Severity
+from watchdog_scan.agents.iac_scanner import IacScanner
+from watchdog_scan.models import Severity
 
 FIXTURE = str(Path(__file__).parent / "fixtures" / "vulnerable_project")
 
@@ -16,7 +16,9 @@ def test_detects_dockerfile_secrets():
 def test_detects_compose_secrets():
     scanner = IacScanner(FIXTURE)
     findings = scanner.scan()
-    compose = [f for f in findings if "docker-compose" in f.description.lower() or "docker-compose" in f.file_path]
+    compose = [
+        f for f in findings if "docker-compose" in f.description.lower() or "docker-compose" in f.file_path
+    ]
     assert len(compose) >= 1
 
 
@@ -77,7 +79,7 @@ env: [{name: DB_TOKEN, value: secret_value}]
 def test_docker_root_and_env_copy(tmp_path):
     (tmp_path / "Dockerfile").write_text(
         'USER root\nUSER 0:0\nCOPY --chown=app:app .env /app/\nCOPY ["cfg/.env.prod", "/app/"]\n'
-        'COPY .env.example /app/.env\nUSER 1000\nENV DB_PASSWORD=$DB_PASSWORD\n'
+        "COPY .env.example /app/.env\nUSER 1000\nENV DB_PASSWORD=$DB_PASSWORD\n"
     )
     findings = IacScanner(str(tmp_path)).scan()
     assert [f.line for f in findings] == [1, 2, 3, 4]

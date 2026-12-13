@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from agents.artifact_inspector import ArtifactInspector
-from models import Severity
+from watchdog_scan.agents.artifact_inspector import ArtifactInspector
+from watchdog_scan.models import Severity
 
 FIXTURE = str(Path(__file__).parent / "fixtures" / "vulnerable_project")
 
@@ -24,15 +24,12 @@ def test_detects_source_maps():
 def test_detects_secrets_in_source_maps():
     scanner = ArtifactInspector(FIXTURE)
     findings = scanner.scan()
-    map_secrets = [
-        f for f in findings
-        if ".map" in f.file_path and f.severity == Severity.CRITICAL
-    ]
+    map_secrets = [f for f in findings if ".map" in f.file_path and f.severity == Severity.CRITICAL]
     assert len(map_secrets) >= 1
 
 
 def test_source_map_is_scanned_once_and_honors_excludes(tmp_path):
-    from orchestrator import run_scan
+    from watchdog_scan.orchestrator import run_scan
 
     dist = tmp_path / "web" / "dist"
     dist.mkdir(parents=True)

@@ -1,7 +1,7 @@
 import hashlib
 import json
 
-from models import Finding, Severity
+from watchdog_scan.models import Finding, Severity
 
 
 def get_exit_code(findings: list[Finding]) -> int:
@@ -14,16 +14,18 @@ def format_gitlab_report(findings: list[Finding]) -> str:
     """GitLab Code Quality compatible JSON report."""
     items = []
     for f in findings:
-        items.append({
-            "description": f.description,
-            "check_name": f"watchdog/{f.scanner}",
-            "fingerprint": hashlib.sha256(json.dumps(f.identity).encode()).hexdigest(),
-            "severity": _map_severity(f.severity),
-            "location": {
-                "path": f.file_path,
-                "lines": {"begin": f.line or 1},
-            },
-        })
+        items.append(
+            {
+                "description": f.description,
+                "check_name": f"watchdog/{f.scanner}",
+                "fingerprint": hashlib.sha256(json.dumps(f.identity).encode()).hexdigest(),
+                "severity": _map_severity(f.severity),
+                "location": {
+                    "path": f.file_path,
+                    "lines": {"begin": f.line or 1},
+                },
+            }
+        )
     return json.dumps(items, indent=2)
 
 

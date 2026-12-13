@@ -1,8 +1,8 @@
 import tempfile
 from pathlib import Path
 
-from agents.env_tracer import EnvTracer
-from models import Severity
+from watchdog_scan.agents.env_tracer import EnvTracer
+from watchdog_scan.models import Severity
 
 FIXTURE = str(Path(__file__).parent / "fixtures" / "vulnerable_project")
 

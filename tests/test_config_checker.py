@@ -1,8 +1,7 @@
 import tempfile
 from pathlib import Path
 
-from agents.config_checker import ConfigChecker
-from models import Severity
+from watchdog_scan.agents.config_checker import ConfigChecker
 
 FIXTURE = str(Path(__file__).parent / "fixtures" / "vulnerable_project")
 
@@ -32,17 +31,16 @@ def test_detects_dev_node_env():
 
 def test_clean_config_no_findings():
     with tempfile.TemporaryDirectory() as tmp:
-        Path(tmp, "config.py").write_text(
-            'DEBUG = False\n'
-            'ALLOWED_HOSTS = ["myapp.com"]\n'
-        )
+        Path(tmp, "config.py").write_text('DEBUG = False\nALLOWED_HOSTS = ["myapp.com"]\n')
         scanner = ConfigChecker(tmp)
         findings = scanner.scan()
         assert len(findings) == 0
 
 
 def test_django_cors_wildcard_in_multiline_list(tmp_path):
-    (tmp_path / "settings.py").write_text('CORS_ALLOWED_ORIGINS = [\n    "https://safe.invalid",\n    "*",\n]\n')
+    (tmp_path / "settings.py").write_text(
+        'CORS_ALLOWED_ORIGINS = [\n    "https://safe.invalid",\n    "*",\n]\n'
+    )
     (tmp_path / "comments.py").write_text('# CORS_ALLOWED_ORIGINS = ["*"]')
     findings = ConfigChecker(str(tmp_path)).scan()
     assert [(f.file_path, f.line) for f in findings] == [("settings.py", 3)]
@@ -50,6 +48,6 @@ def test_django_cors_wildcard_in_multiline_list(tmp_path):
 
 def test_prompt_examples_do_not_mask_actual_yaml_config(tmp_path):
     (tmp_path / "duo_flow.yml").write_text(
-        'prompt_template:\n  system: |\n    DEBUG=True\n    Access-Control-Allow-Origin: *\nDEBUG: true\n'
+        "prompt_template:\n  system: |\n    DEBUG=True\n    Access-Control-Allow-Origin: *\nDEBUG: true\n"
     )
     assert [f.line for f in ConfigChecker(str(tmp_path)).scan()] == [5]

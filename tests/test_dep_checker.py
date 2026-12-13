@@ -2,8 +2,8 @@ import json
 import tempfile
 from pathlib import Path
 
-from agents.dep_checker import DepChecker
-from models import Severity
+from watchdog_scan.agents.dep_checker import DepChecker
+from watchdog_scan.models import Severity
 
 FIXTURE = str(Path(__file__).parent / "fixtures" / "vulnerable_project")
 
@@ -53,10 +53,20 @@ def test_safe_pins_and_backports_have_no_advisory(tmp_path):
         "Flask==2.2.5\nflask==3.0.0\nrequests[security]==2.32.3  # current pin\n"
         "PyYAML==5.4\nDjango==4.1.10\ncryptography==41.0.6\n"
     )
-    (tmp_path / "package.json").write_text(json.dumps({"dependencies": {
-        "colors": "1.4.0", "ua-parser-js": "1.0.1", "event-stream": "4.0.0",
-        "node-ipc": "10.1.3", "coa": "2.0.2", "rc": "1.2.8",
-    }}))
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "dependencies": {
+                    "colors": "1.4.0",
+                    "ua-parser-js": "1.0.1",
+                    "event-stream": "4.0.0",
+                    "node-ipc": "10.1.3",
+                    "coa": "2.0.2",
+                    "rc": "1.2.8",
+                }
+            }
+        )
+    )
     assert DepChecker(str(tmp_path)).scan() == []
 
 
@@ -73,10 +83,20 @@ def test_python_ranges_consider_exclusions_backports_and_markers(tmp_path):
 
 
 def test_npm_ranges_only_warn_when_an_affected_release_is_possible(tmp_path):
-    (tmp_path / "package.json").write_text(json.dumps({"dependencies": {
-        "colors": "^1.4.0", "event-stream": "3.3.6", "ua-parser-js": "~0.7.30",
-        "node-ipc": "10.1.2", "rc": "git+https://repo.invalid", "coa": None,
-    }}))
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "dependencies": {
+                    "colors": "^1.4.0",
+                    "event-stream": "3.3.6",
+                    "ua-parser-js": "~0.7.30",
+                    "node-ipc": "10.1.2",
+                    "rc": "git+https://repo.invalid",
+                    "coa": None,
+                }
+            }
+        )
+    )
     found = DepChecker(str(tmp_path)).scan()
     assert [f.severity for f in found] == [Severity.WARNING, Severity.CRITICAL, Severity.CRITICAL]
     assert len({f.column for f in found}) == 3
@@ -84,7 +104,7 @@ def test_npm_ranges_only_warn_when_an_affected_release_is_possible(tmp_path):
 
 
 def test_malformed_manifests_do_not_stop_scans(tmp_path):
-    from orchestrator import run_scan
+    from watchdog_scan.orchestrator import run_scan
 
     for package in ('{"dependencies":null}', "[]", "not-json", '{"devDependencies":[1]}'):
         (tmp_path / "package.json").write_text(package)

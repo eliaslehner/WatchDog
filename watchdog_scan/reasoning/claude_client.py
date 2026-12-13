@@ -6,8 +6,8 @@ from pathlib import PurePosixPath
 
 from dotenv import dotenv_values
 
-from agents.secret_scanner import redact
-from models import Finding, Severity
+from watchdog_scan.agents.secret_scanner import redact
+from watchdog_scan.models import Finding, Severity
 
 BATCH_SIZE = 15
 DEFAULT_MODEL = "claude-sonnet-5-5"
@@ -40,39 +40,41 @@ def _file_role(path: str) -> str:
 
 def _build_user_prompt(findings: list[Finding], framework: str | None, target: str | None) -> str:
     # No paths, source lines, comments, context, previous reasoning or named variables.
-    return json.dumps({
-        "framework": redact(framework or "")[:64],
-        "target": redact(target or "")[:64],
-        "findings": [
-            {
-                "index": i,
-                "severity": f.severity.value,
-                "scanner": f.scanner,
-                "file_role": _file_role(f.file_path),
-                "rule": re.sub(r"'[^']*'", "'...'", redact(f.description))[:200],
-            }
-            for i, f in enumerate(findings)
-        ],
-    })
+    return json.dumps(
+        {
+            "framework": redact(framework or "")[:64],
+            "target": redact(target or "")[:64],
+            "findings": [
+                {
+                    "index": i,
+                    "severity": f.severity.value,
+                    "scanner": f.scanner,
+                    "file_role": _file_role(f.file_path),
+                    "rule": re.sub(r"'[^']*'", "'...'", redact(f.description))[:200],
+                }
+                for i, f in enumerate(findings)
+            ],
+        }
+    )
 
 
 def _parse_analyses(text: str, count: int) -> list[dict]:
     text = text.strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.I | re.S)
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.IGNORECASE | re.DOTALL)
     items = json.loads(fenced.group(1) if fenced else text)
     if not isinstance(items, list):
-        raise ValueError("Expected an array")
+        raise TypeError("Expected an array")
     seen = set()
     for item in items:
         if not isinstance(item, dict):
-            raise ValueError("Invalid analysis")
+            raise TypeError("Invalid analysis")
         index = item.get("index")
         if type(index) is not int or not 0 <= index < count or index in seen:
             raise ValueError("Invalid index")
         seen.add(index)
         Severity(item.get("severity"))
         if not isinstance(item.get("false_positive"), bool) or not isinstance(item.get("reasoning"), str):
-            raise ValueError("Invalid fields")
+            raise TypeError("Invalid fields")
     return items
 
 
@@ -90,6 +92,7 @@ class ClaudeClient:
     def client(self):
         if self._client is None and self._api_key:
             from anthropic import Anthropic
+
             self._client = Anthropic(api_key=self._api_key, timeout=60, max_retries=1)
         return self._client
 
@@ -104,7 +107,7 @@ class ClaudeClient:
             return findings
 
         for start in range(0, len(findings), BATCH_SIZE):
-            self._analyze_batch(findings[start:start + BATCH_SIZE], framework, target)
+            self._analyze_batch(findings[start : start + BATCH_SIZE], framework, target)
         return findings
 
     def _analyze_batch(self, findings, framework, target):
@@ -115,9 +118,11 @@ class ClaudeClient:
                 system=SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": _build_user_prompt(findings, framework, target)}],
             )
-            text = "".join(block.text for block in response.content if isinstance(getattr(block, "text", None), str))
+            text = "".join(
+                block.text for block in response.content if isinstance(getattr(block, "text", None), str)
+            )
             analyses = _parse_analyses(text, len(findings))
-        except Exception:
+        except Exception:  # noqa: BLE001 - optional SDK failures must never discard the local scan
             # API errors can include the request body or credentials.
             logger.warning("Claude review unavailable or invalid. Keeping local findings.")
             return

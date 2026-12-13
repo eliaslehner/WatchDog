@@ -1,8 +1,8 @@
 import tempfile
 from pathlib import Path
 
-from agents.secret_scanner import SecretScanner
-from models import Severity
+from watchdog_scan.agents.secret_scanner import SecretScanner
+from watchdog_scan.models import Severity
 
 FIXTURE = str(Path(__file__).parent / "fixtures" / "vulnerable_project")
 
@@ -46,9 +46,7 @@ def test_detects_connection_string():
 def test_ignores_placeholders():
     with tempfile.TemporaryDirectory() as tmp:
         Path(tmp, "config.py").write_text(
-            'api_key = "your-api-key-here"\n'
-            'password = "changeme"\n'
-            'secret = "example_secret_value"\n'
+            'api_key = "your-api-key-here"\npassword = "changeme"\nsecret = "example_secret_value"\n'
         )
         scanner = SecretScanner(tmp)
         findings = scanner.scan()
@@ -58,8 +56,7 @@ def test_ignores_placeholders():
 def test_ignores_env_references():
     with tempfile.TemporaryDirectory() as tmp:
         Path(tmp, "config.py").write_text(
-            'api_key = os.environ["API_KEY"]\n'
-            'secret = process.env.SECRET_KEY\n'
+            'api_key = os.environ["API_KEY"]\nsecret = process.env.SECRET_KEY\n'
         )
         scanner = SecretScanner(tmp)
         findings = scanner.scan()

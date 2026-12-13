@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from models import Finding, Severity
-from orchestrator import SCANNER_MAP, run_scan, detect_framework
+from watchdog_scan.models import Finding, Severity
+from watchdog_scan.orchestrator import SCANNER_MAP, detect_framework, run_scan
 
 FIXTURE = str(Path(__file__).parent / "fixtures" / "vulnerable_project")
 
@@ -33,8 +33,10 @@ def test_run_scan_deduplicates():
 
 def test_duplicate_keeps_highest_severity(monkeypatch):
     def scan(self):
-        return [Finding(severity, "config", "config.py", 1, "same")
-                for severity in (Severity.INFO, Severity.CRITICAL, Severity.WARNING)]
+        return [
+            Finding(severity, "config", "config.py", 1, "same")
+            for severity in (Severity.INFO, Severity.CRITICAL, Severity.WARNING)
+        ]
 
     monkeypatch.setattr(SCANNER_MAP["config"], "scan", scan)
     findings = run_scan(FIXTURE, scanners=["config"], reasoning=False)

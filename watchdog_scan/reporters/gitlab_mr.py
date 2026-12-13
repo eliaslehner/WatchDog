@@ -1,13 +1,13 @@
 import html
 import re
 
-from agents.secret_scanner import redact
-from models import Finding, Severity
+from watchdog_scan.agents.secret_scanner import redact
+from watchdog_scan.models import Finding, Severity
 
 SEVERITY_EMOJI = {
     "critical": "\u274c",  # red X
-    "warning": "\u26a0\ufe0f",   # warning sign
-    "info": "\u2139\ufe0f",      # info
+    "warning": "\u26a0\ufe0f",  # warning sign
+    "info": "\u2139\ufe0f",  # info
 }
 
 
@@ -38,7 +38,7 @@ def format_mr_comment(findings: list[Finding]) -> str:
             parts.append(_format_finding(f))
 
     if info:
-        parts.append("<details>\n<summary>Info ({} items)</summary>\n".format(len(info)))
+        parts.append(f"<details>\n<summary>Info ({len(info)} items)</summary>\n")
         for f in info:
             parts.append(_format_finding(f))
         parts.append("</details>\n")

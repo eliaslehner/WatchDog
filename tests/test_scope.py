@@ -3,8 +3,8 @@ import subprocess
 
 from click.testing import CliRunner
 
-from orchestrator import run_scan
-from watchdog import cli
+from watchdog_scan.cli import cli
+from watchdog_scan.orchestrator import run_scan
 
 
 def test_ignore_patterns_and_directory_excludes_apply_to_all_scanners(tmp_path):
@@ -24,9 +24,22 @@ def test_ignore_patterns_and_directory_excludes_apply_to_all_scanners(tmp_path):
 
 def test_diff_only_scans_changed_files_relative_to_scan_root(tmp_path):
     def git(*args):
-        subprocess.run(["git", "-c", "user.name=WatchDog Test", "-c", "user.email=test@example.invalid",
-                        "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
-                       cwd=tmp_path, check=True)
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=WatchDog Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                *args,
+            ],
+            cwd=tmp_path,
+            check=True,
+        )
 
     git("init")
     root = tmp_path / "some folder"
