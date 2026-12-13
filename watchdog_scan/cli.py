@@ -1,11 +1,14 @@
 import json
+import os
 import sys
+from pathlib import Path
 
 import click
 
 from watchdog_scan.agents.scope import ScopeError
 from watchdog_scan.orchestrator import SCANNER_MAP, detect_framework, run_scan
 from watchdog_scan.reporters.console import print_findings
+from watchdog_scan.reporters.pipeline import format_gitlab_report, get_exit_code
 
 
 @click.group()
@@ -40,7 +43,14 @@ def cli():
 @click.option(
     "--diff", metavar="REF", help="Scan files changed since a local Git commit, plus new non-ignored files"
 )
-def scan(path, framework, target, output_format, scanners, reasoning, verbose, exclude, diff):
+@click.option(
+    "--codequality-file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Also write a GitLab Code Quality report to this file",
+)
+def scan(
+    path, framework, target, output_format, scanners, reasoning, verbose, exclude, diff, codequality_file
+):
     """Scan a project directory for security issues."""
     scanner_list = None
     if scanners:
@@ -69,6 +79,20 @@ def scan(path, framework, target, output_format, scanners, reasoning, verbose, e
     except ScopeError as error:
         raise click.UsageError(str(error)) from error
 
+    if output_format == "codequality" or codequality_file:
+        prefix = ""
+        if project := os.environ.get("CI_PROJECT_DIR"):
+            root = Path(path).resolve()
+            if root.is_relative_to(Path(project).resolve()):
+                prefix = root.relative_to(Path(project).resolve()).as_posix()
+        report = format_gitlab_report(findings, prefix)
+        if codequality_file:
+            try:
+                with click.open_file(codequality_file, "w", encoding="utf-8", atomic=True) as output:
+                    output.write(report + "\n")
+            except OSError as error:
+                raise click.ClickException(f"Cannot write report: {error}") from error
+
     if output_format == "console":
         print_findings(findings, verbose=verbose)
     elif output_format == "json":
@@ -92,11 +116,7 @@ def scan(path, framework, target, output_format, scanners, reasoning, verbose, e
 
         click.echo(format_mr_comment(findings))
     elif output_format == "codequality":
-        from watchdog_scan.reporters.pipeline import format_gitlab_report
-
-        click.echo(format_gitlab_report(findings))
-
-    from watchdog_scan.reporters.pipeline import get_exit_code
+        click.echo(report)
 
     sys.exit(get_exit_code(findings))
 

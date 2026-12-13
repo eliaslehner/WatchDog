@@ -1,5 +1,6 @@
 import hashlib
 import json
+from pathlib import PurePosixPath
 
 from watchdog_scan.models import Finding, Severity
 
@@ -10,18 +11,20 @@ def get_exit_code(findings: list[Finding]) -> int:
     return 0
 
 
-def format_gitlab_report(findings: list[Finding]) -> str:
+def format_gitlab_report(findings: list[Finding], prefix: str = "") -> str:
     """GitLab Code Quality compatible JSON report."""
     items = []
     for f in findings:
+        path = (PurePosixPath(prefix) / f.file_path).as_posix()
+        fingerprint = hashlib.sha256(json.dumps((path, *f.identity[1:])).encode()).hexdigest()
         items.append(
             {
                 "description": f.description,
                 "check_name": f"watchdog/{f.scanner}",
-                "fingerprint": hashlib.sha256(json.dumps(f.identity).encode()).hexdigest(),
+                "fingerprint": fingerprint,
                 "severity": _map_severity(f.severity),
                 "location": {
-                    "path": f.file_path,
+                    "path": path,
                     "lines": {"begin": f.line or 1},
                 },
             }

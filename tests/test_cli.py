@@ -120,3 +120,27 @@ def test_offline_by_default_and_no_raw_source_in_reports(tmp_path, monkeypatch):
             assert "private_value_123" not in result.stdout
             assert "private_comment" not in result.stdout
         client.assert_not_called()
+
+
+def test_codequality_artifact_on_failure_in_subproject(tmp_path, monkeypatch):
+    project = tmp_path / "demo app"
+    project.mkdir()
+    (project / "package.json").write_text('{"dependencies":{"colors":"1.4.1"}}')
+    report = tmp_path / "watchdog-report.json"
+    monkeypatch.setenv("CI_PROJECT_DIR", str(tmp_path))
+    result = CliRunner().invoke(
+        cli,
+        [
+            "scan",
+            str(project),
+            "--output",
+            "json",
+            "--codequality-file",
+            str(report),
+        ],
+    )
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)[0]["file"] == "package.json"
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data[0]["location"]["path"] == "demo app/package.json"
+    assert data[0]["severity"] == "blocker"
