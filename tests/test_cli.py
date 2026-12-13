@@ -166,3 +166,17 @@ def test_redirected_markdown_is_utf8_on_legacy_windows_code_pages(tmp_path):
         check=True,
     )
     assert "設定.py" in result.stdout.decode("utf-8")
+
+
+def test_gitlab_demo_and_readme_example_agree():
+    project = Path(__file__).parents[1] / "gitlab" / "test-app"
+    assert (project / ".env").is_file()
+    result = CliRunner().invoke(
+        cli,
+        ["scan", str(project), "--output", "json", "--scanners", "client-exposure"],
+    )
+    assert result.exit_code == 1
+    assert [(item["file"], item["line"], item["severity"]) for item in json.loads(result.stdout)] == [
+        ("frontend.jsx", 6, "critical"),
+        ("frontend.jsx", 7, "critical"),
+    ]

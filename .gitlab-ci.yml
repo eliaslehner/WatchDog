@@ -26,8 +26,8 @@ watchdog-scan:
         set -- "$@" --target "$DEPLOY_TARGET"
       fi
       # WatchDog's own repository contains deliberately unsafe demo projects.
-      if [ "${SCAN_PATH:-.}" = "." ]; then
-        set -- "$@" --exclude tests --exclude gitlab --exclude build
+      if [ "${SCAN_PATH:-.}" -ef . ]; then
+        set -- "$@" --exclude tests --exclude gitlab
       fi
       watchdog-scan scan "$@" --codequality-file watchdog-report.json
   artifacts:

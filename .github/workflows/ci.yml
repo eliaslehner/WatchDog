@@ -38,4 +38,4 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
       - name: Scan the checkout without demo projects
-        run: watchdog-scan scan . --no-reasoning --exclude tests --exclude gitlab --exclude build
+        run: watchdog-scan scan . --no-reasoning --exclude tests --exclude gitlab
