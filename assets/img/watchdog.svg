@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title description">
+  <title id="title">WatchDog</title>
+  <desc id="description">A watchful dog with terminal prompt ears</desc>
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="#101721" stroke="#688097" stroke-width="2"/>
+  <path d="M12 30V13l13 9h14l13-9v17l-5 13-15 10-15-10z" fill="#eff4f9"/>
+  <path d="m12 13 13 9-13 8zm40 0-13 9 13 8z" fill="#61e5b6"/>
+  <path d="m18 29 9 3-3 4-5-2zm28 0-9 3 3 4 5-2zM26 39h12l-6 7z" fill="#101721"/>
+  <path d="M32 44v7" stroke="#101721" stroke-width="2.5"/>
+</svg>
