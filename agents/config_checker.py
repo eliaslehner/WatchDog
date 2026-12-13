@@ -1,4 +1,6 @@
+import ast
 import re
+import textwrap
 
 from agents.base import BaseAgent
 from models import Finding, Severity
@@ -34,6 +36,24 @@ ERROR_EXPOSURE_PATTERNS = [
 ]
 
 SKIP_SUFFIXES = {'.md', '.txt', '.rst', '.lock'}
+PROMPT_BLOCK = re.compile(r"^\s*(?:system|user|system_prompt|prompt):\s*[>|][-+]?\s*$")
+
+
+def _django_wildcards(lines):
+    try:
+        tree = ast.parse(textwrap.dedent("\n".join(line for _, line in lines)))
+    except (SyntaxError, ValueError, RecursionError):
+        return
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        if not any(isinstance(t, ast.Name) and t.id == "CORS_ALLOWED_ORIGINS" for t in targets):
+            continue
+        if isinstance(node.value, (ast.List, ast.Tuple, ast.Set)):
+            for value in node.value.elts:
+                if isinstance(value, ast.Constant) and value.value == "*":
+                    yield value.lineno
 
 
 class ConfigChecker(BaseAgent):
@@ -41,59 +61,33 @@ class ConfigChecker(BaseAgent):
 
     def scan(self) -> list[Finding]:
         findings = []
-        for fpath in self.walk_files():
-            if fpath.suffix.lower() in SKIP_SUFFIXES:
+        rules = (
+            (Severity.WARNING, DEBUG_PATTERNS + CORS_PATTERNS + SECURITY_HEADER_PATTERNS),
+            (Severity.INFO, ERROR_EXPOSURE_PATTERNS),
+        )
+        for file in self.walk_files():
+            suffix = file.suffix.lower()
+            if suffix in SKIP_SUFFIXES:
                 continue
-            for line_no, line in self.read_lines(fpath):
-                findings.extend(self._check_line(fpath, line_no, line))
-        return findings
+            path = self.rel_path(file)
+            lines = self.read_lines(file)
+            if suffix == ".py" and any("CORS_ALLOWED_ORIGINS" in line for _, line in lines):
+                for line_no in _django_wildcards(lines):
+                    findings.append(Finding(
+                        Severity.WARNING, self.name, path, line_no, "CORS_ALLOWED_ORIGINS contains a wildcard",
+                    ))
 
-    def _check_line(self, fpath, line_no, line):
-        findings = []
-        stripped = line.strip()
-
-        for pattern, desc in DEBUG_PATTERNS:
-            if pattern.search(line):
-                findings.append(Finding(
-                    severity=Severity.WARNING,
-                    scanner=self.name,
-                    file_path=self.rel_path(fpath),
-                    line=line_no,
-                    description=desc,
-                    context="[redacted]",
-                ))
-
-        for pattern, desc in CORS_PATTERNS:
-            if pattern.search(line):
-                findings.append(Finding(
-                    severity=Severity.WARNING,
-                    scanner=self.name,
-                    file_path=self.rel_path(fpath),
-                    line=line_no,
-                    description=desc,
-                    context="[redacted]",
-                ))
-
-        for pattern, desc in SECURITY_HEADER_PATTERNS:
-            if pattern.search(line):
-                findings.append(Finding(
-                    severity=Severity.WARNING,
-                    scanner=self.name,
-                    file_path=self.rel_path(fpath),
-                    line=line_no,
-                    description=desc,
-                    context="[redacted]",
-                ))
-
-        for pattern, desc in ERROR_EXPOSURE_PATTERNS:
-            if pattern.search(line):
-                findings.append(Finding(
-                    severity=Severity.INFO,
-                    scanner=self.name,
-                    file_path=self.rel_path(fpath),
-                    line=line_no,
-                    description=desc,
-                    context="[redacted]",
-                ))
-
+            prompt_indent = None
+            for line_no, line in lines:
+                if not line.strip() or line.lstrip().startswith(("#", "//")):
+                    continue
+                if suffix in {".yaml", ".yml"}:
+                    indent = len(line) - len(line.lstrip())
+                    if prompt_indent is not None and indent > prompt_indent:
+                        continue
+                    prompt_indent = indent if PROMPT_BLOCK.match(line) else None
+                for severity, patterns in rules:
+                    for pattern, description in patterns:
+                        if pattern.search(line):
+                            findings.append(Finding(severity, self.name, path, line_no, description))
         return findings

@@ -2,6 +2,8 @@ import re
 from pathlib import Path
 
 from agents.base import BaseAgent
+from agents.scope import read_ignore
+from agents.secret_scanner import is_placeholder
 from models import Finding, Severity
 
 SENSITIVE_KEY_PATTERN = re.compile(
@@ -9,8 +11,18 @@ SENSITIVE_KEY_PATTERN = re.compile(
     r'DATABASE_URL|DB_URL|DB_PASS|REDIS_URL|MONGO|STRIPE|TWILIO|SENDGRID|'
     r'SMTP_PASS|ENCRYPTION|SIGNING|JWT|SESSION_SECRET|API_KEY|API_SECRET)'
 )
+ENV_ASSIGNMENT = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(.*)")
+EXAMPLES = {".env.example", ".env.sample"}
 
-SAFE_PREFIXES = {'NODE_ENV', 'APP_NAME', 'APP_ENV', 'LOG_LEVEL', 'PORT', 'HOST', 'TZ'}
+
+def env_entries(lines):
+    for line_no, line in lines:
+        match = ENV_ASSIGNMENT.fullmatch(line.strip())
+        if match:
+            key, raw = match.groups()
+            value = re.split(r"\s+#", raw, maxsplit=1)[0].strip().strip('"\'')
+            if value and not is_placeholder(value):
+                yield line_no, key, value
 
 
 class EnvTracer(BaseAgent):
@@ -18,109 +30,47 @@ class EnvTracer(BaseAgent):
 
     def scan(self) -> list[Finding]:
         findings = []
-        findings.extend(self._check_env_files_gitignored())
-        findings.extend(self._check_env_with_secrets())
-        findings.extend(self._check_env_example_secrets())
-        return findings
-
-    def _check_env_files_gitignored(self) -> list[Finding]:
-        findings = []
-        gitignore = self.path / '.gitignore'
-        ignored_patterns = set()
-
-        if gitignore.exists():
-            for _, line in self.read_lines(gitignore):
-                stripped = line.strip()
-                if stripped and not stripped.startswith('#'):
-                    ignored_patterns.add(stripped)
-
-        env_files = [f for f in self.walk_files() if f.name.startswith('.env')]
-        for fpath in env_files:
-            name = fpath.name
-            if name in ('.env.example', '.env.sample'):
+        rules = {}
+        for file in self.walk_files():
+            if file.name != ".env" and not file.name.startswith(".env."):
                 continue
+            path = self.rel_path(file)
+            example = file.name in EXAMPLES
+            contains_sensitive_value = False
+            for line, key, value in env_entries(self.read_lines(file)):
+                if not SENSITIVE_KEY_PATTERN.search(key):
+                    continue
+                contains_sensitive_value = True
+                if len(value) < (16 if example else 8):
+                    continue
+                message = (f"Example env file may contain real secret for '{key}'" if example
+                           else f"Sensitive env var '{key}' has hardcoded value")
+                findings.append(Finding(
+                    Severity.WARNING, self.name, path, line, message, context=f"{key}=***",
+                ))
 
-            is_ignored = any(
-                name == pat or pat == '.env*' or pat == '.env'
-                for pat in ignored_patterns
-            )
-
-            if not is_ignored:
-                has_secrets = False
-                for _, line in self.read_lines(fpath):
-                    stripped = line.strip()
-                    if stripped and not stripped.startswith('#') and '=' in stripped:
-                        key = stripped.split('=', 1)[0].strip()
-                        value = stripped.split('=', 1)[1].strip().strip('"').strip("'")
-                        if value and SENSITIVE_KEY_PATTERN.search(key):
-                            has_secrets = True
-                            break
-
-                if has_secrets:
-                    findings.append(Finding(
-                        severity=Severity.CRITICAL,
-                        scanner=self.name,
-                        file_path=self.rel_path(fpath),
-                        line=0,
-                        description=f"'{fpath.name}' contains secrets and is not in .gitignore",
-                    ))
-
+            if contains_sensitive_value and not example and not self._ignored(file, rules):
+                findings.append(Finding(
+                    Severity.CRITICAL, self.name, path, 0,
+                    "Env file contains secrets and is not in .gitignore",
+                ))
         return findings
 
-    def _check_env_with_secrets(self) -> list[Finding]:
-        findings = []
-        env_files = [f for f in self.walk_files() if f.name == '.env' or f.name == '.env.local']
-
-        for fpath in env_files:
-            for line_no, line in self.read_lines(fpath):
-                stripped = line.strip()
-                if not stripped or stripped.startswith('#') or '=' not in stripped:
-                    continue
-
-                key = stripped.split('=', 1)[0].strip()
-                value = stripped.split('=', 1)[1].strip().strip('"').strip("'")
-
-                if not value or key in SAFE_PREFIXES:
-                    continue
-
-                if SENSITIVE_KEY_PATTERN.search(key) and len(value) >= 8:
-                    if not re.match(r'^(placeholder|example|changeme|your[-_])', value, re.I):
-                        findings.append(Finding(
-                            severity=Severity.WARNING,
-                            scanner=self.name,
-                            file_path=self.rel_path(fpath),
-                            line=line_no,
-                            description=f"Sensitive env var '{key}' has hardcoded value",
-                            context=f"{key}=***",
-                        ))
-
-        return findings
-
-    def _check_env_example_secrets(self) -> list[Finding]:
-        findings = []
-        example_files = [
-            f for f in self.walk_files()
-            if f.name in ('.env.example', '.env.sample')
-        ]
-
-        for fpath in example_files:
-            for line_no, line in self.read_lines(fpath):
-                stripped = line.strip()
-                if not stripped or stripped.startswith('#') or '=' not in stripped:
-                    continue
-
-                key = stripped.split('=', 1)[0].strip()
-                value = stripped.split('=', 1)[1].strip().strip('"').strip("'")
-
-                if SENSITIVE_KEY_PATTERN.search(key) and value and len(value) >= 16:
-                    if not re.match(r'^(placeholder|example|changeme|your[-_]|xxx|<)', value, re.I):
-                        findings.append(Finding(
-                            severity=Severity.WARNING,
-                            scanner=self.name,
-                            file_path=self.rel_path(fpath),
-                            line=line_no,
-                            description=f"Example env file may contain real secret for '{key}'",
-                            context=f"{key}=***",
-                        ))
-
-        return findings
+    def _ignored(self, file: Path, rules: dict) -> bool:
+        # Apply the closest matching .gitignore last. An ignored parent
+        # directory cannot be re-included by a file inside it.
+        directories = [self.path]
+        for part in file.relative_to(self.path).parts[:-1]:
+            directories.append(directories[-1] / part)
+        ignored = False
+        for directory in directories:
+            if directory not in rules:
+                rules[directory] = read_ignore(directory / ".gitignore")
+            relative = file.relative_to(directory)
+            parents = relative.parents[:-1]
+            if any(rules[directory].match_file(p.as_posix() + "/") for p in parents):
+                return True
+            match = rules[directory].check_file(relative.as_posix())
+            if match.include is not None:
+                ignored = match.include
+        return ignored

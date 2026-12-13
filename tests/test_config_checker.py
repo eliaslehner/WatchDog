@@ -39,3 +39,17 @@ def test_clean_config_no_findings():
         scanner = ConfigChecker(tmp)
         findings = scanner.scan()
         assert len(findings) == 0
+
+
+def test_django_cors_wildcard_in_multiline_list(tmp_path):
+    (tmp_path / "settings.py").write_text('CORS_ALLOWED_ORIGINS = [\n    "https://safe.invalid",\n    "*",\n]\n')
+    (tmp_path / "comments.py").write_text('# CORS_ALLOWED_ORIGINS = ["*"]')
+    findings = ConfigChecker(str(tmp_path)).scan()
+    assert [(f.file_path, f.line) for f in findings] == [("settings.py", 3)]
+
+
+def test_prompt_examples_do_not_mask_actual_yaml_config(tmp_path):
+    (tmp_path / "duo_flow.yml").write_text(
+        'prompt_template:\n  system: |\n    DEBUG=True\n    Access-Control-Allow-Origin: *\nDEBUG: true\n'
+    )
+    assert [f.line for f in ConfigChecker(str(tmp_path)).scan()] == [5]

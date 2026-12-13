@@ -37,3 +37,28 @@ def test_clean_env_no_findings():
         findings = scanner.scan()
         not_ignored = [f for f in findings if "not in .gitignore" in f.description]
         assert len(not_ignored) == 0
+
+
+def test_env_names_gitignore_globs_and_negations(tmp_path):
+    for name in (".env", ".env.production", ".env.qa"):
+        (tmp_path / name).write_text("export DB_PASSWORD=private_value\n")
+    ignore = tmp_path / ".gitignore"
+
+    def unignored():
+        return {f.file_path for f in EnvTracer(str(tmp_path)).scan() if f.severity == Severity.CRITICAL}
+
+    ignore.write_text(".env\n")
+    assert unignored() == {".env.production", ".env.qa"}
+    ignore.write_text(".env.*\n")
+    assert unignored() == {".env"}
+    ignore.write_text(".env*\n!.env.qa\n")
+    assert unignored() == {".env.qa"}
+
+
+def test_nested_gitignore_can_reinclude_env_file(tmp_path):
+    (tmp_path / ".gitignore").write_text("**/.env.*\n")
+    service = tmp_path / "service"
+    service.mkdir()
+    (service / ".env.stage").write_text("API_TOKEN=private_value")
+    (service / ".gitignore").write_text("!.env.stage\n")
+    assert any(f.severity == Severity.CRITICAL for f in EnvTracer(str(tmp_path)).scan())
