@@ -109,3 +109,15 @@ def test_malformed_manifests_do_not_stop_scans(tmp_path):
     for package in ('{"dependencies":null}', "[]", "not-json", '{"devDependencies":[1]}'):
         (tmp_path / "package.json").write_text(package)
         assert not run_scan(str(tmp_path))
+
+
+def test_findings_point_to_each_dependency_section_not_unrelated_keys(tmp_path):
+    from watchdog_scan.orchestrator import run_scan
+
+    (tmp_path / "package.json").write_text(
+        '{\n  "dependencies": {"colors":"1.4.1"},\n'
+        '  "devDependencies": {"colors": "1.4.2"},\n'
+        '  "scripts": {"colors":"elsewhere"}\n}'
+    )
+    findings = run_scan(str(tmp_path), scanners=["dependencies"])
+    assert [f.line for f in findings] == [2, 3]

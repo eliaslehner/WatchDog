@@ -3,10 +3,12 @@
 import json
 import re
 
+import yaml
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from semantic_version import NpmSpec, Version
+from yaml.nodes import MappingNode, ScalarNode
 
 from watchdog_scan.agents.base import BaseAgent
 from watchdog_scan.models import Finding, Severity
@@ -35,8 +37,28 @@ NPM_ADVISORIES = {
     "node-ipc": ("CVE-2022-23812", ("10.1.1", "10.1.2")),
 }
 WILDCARD = re.compile(r"(?:\*|latest|x|(?:\d+\.){1,2}[x*])", re.IGNORECASE)
-NPM_KEY = re.compile(r'"([@\w./-]+)"\s*:\s*"')
 EXACT_NPM = re.compile(r"[=v]?\s*\d+\.\d+\.\d+(?:[-+][\w.+-]+)?")
+NPM_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies")
+
+
+def _npm_locations(content: str) -> dict[tuple[str, str], tuple[int, int]]:
+    # json.loads validates the manifest. The YAML node API also gives us
+    # line/column information for each key, scoped to its dependency section.
+    locations = {}
+    try:
+        root = yaml.compose(content, Loader=yaml.BaseLoader)
+    except (yaml.YAMLError, RecursionError):
+        return locations
+    if isinstance(root, MappingNode):
+        for section, deps in root.value:
+            if not isinstance(section, ScalarNode) or section.value not in NPM_SECTIONS:
+                continue
+            if isinstance(deps, MappingNode):
+                for key, _ in deps.value:
+                    if isinstance(key, ScalarNode):
+                        mark = key.start_mark
+                        locations[section.value, key.value] = mark.line + 1, mark.column + 1
+    return locations
 
 
 class DepChecker(BaseAgent):
@@ -60,12 +82,8 @@ class DepChecker(BaseAgent):
             return
         if not isinstance(manifest, dict):
             return
-        locations = {}
-        for number, line in enumerate(content.splitlines(), 1):
-            for match in NPM_KEY.finditer(line):
-                locations[match.group(1)] = (number, match.start() + 1)
-
-        for section in ("dependencies", "devDependencies", "optionalDependencies"):
+        locations = _npm_locations(content)
+        for section in NPM_SECTIONS:
             dependencies = manifest.get(section)
             if not isinstance(dependencies, dict):
                 continue
@@ -73,7 +91,7 @@ class DepChecker(BaseAgent):
                 if not isinstance(spec, str) or not re.fullmatch(r"[@\w./-]+", name):
                     continue
                 spec = spec.strip()
-                line, column = locations.get(name, (0, 0))
+                line, column = locations.get((section, name), (0, 0))
                 if WILDCARD.fullmatch(spec):
                     yield Finding(
                         Severity.WARNING,

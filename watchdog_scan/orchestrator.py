@@ -46,7 +46,7 @@ def detect_framework(path: str) -> str | None:
             if "react-scripts" in deps:
                 return "create-react-app"
             return "node"
-        except (ValueError, OSError):
+        except (ValueError, OSError, RecursionError):
             return "node"
 
     if (p / "manage.py").exists():
