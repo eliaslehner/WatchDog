@@ -1,5 +1,5 @@
+import hashlib
 import json
-import sys
 
 from models import Finding, Severity
 
@@ -17,7 +17,7 @@ def format_gitlab_report(findings: list[Finding]) -> str:
         items.append({
             "description": f.description,
             "check_name": f"watchdog/{f.scanner}",
-            "fingerprint": f"{f.scanner}:{f.file_path}:{f.line}",
+            "fingerprint": hashlib.sha256(json.dumps(f.identity).encode()).hexdigest(),
             "severity": _map_severity(f.severity),
             "location": {
                 "path": f.file_path,

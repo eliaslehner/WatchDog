@@ -94,3 +94,28 @@ def test_codequality_has_location():
     items = json.loads(report)
     assert items[0]["location"]["path"] == "config.py"
     assert items[0]["location"]["lines"]["begin"] == 5
+
+
+def test_distinct_issues_on_the_same_line_have_stable_fingerprints():
+    findings = [
+        Finding(Severity.CRITICAL, "artifacts", r"dist\bundle.js", 1, "key", column=1),
+        Finding(Severity.CRITICAL, "artifacts", "dist/bundle.js", 1, "key", column=42),
+        Finding(Severity.INFO, "artifacts", "dist/bundle.js", 1, "map"),
+    ]
+    report = json.loads(format_gitlab_report(findings))
+    assert len({item["fingerprint"] for item in report}) == 3
+    assert report[0]["location"]["path"] == "dist/bundle.js"
+    findings[0].severity = Severity.WARNING
+    assert json.loads(format_gitlab_report(findings))[0]["fingerprint"] == report[0]["fingerprint"]
+
+
+def test_console_wraps_paths_and_handles_literal_brackets(capsys, monkeypatch):
+    from reporters.console import print_findings
+
+    monkeypatch.setenv("COLUMNS", "80")
+    path = "src/" + "part/" * 16 + "[route]/settings.py"
+    print_findings([Finding(Severity.WARNING, "config", path, 12, "DEBUG enabled")])
+    output = capsys.readouterr().out
+    assert "…" not in output
+    rows = (line.replace("│", "|") for line in output.splitlines())
+    assert path in "".join(row.split("|")[3].strip() for row in rows if row.startswith("|"))

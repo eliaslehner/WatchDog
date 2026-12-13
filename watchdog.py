@@ -17,7 +17,7 @@ def cli():
 
 
 @cli.command()
-@click.argument("path", type=click.Path(exists=True))
+@click.argument("path", type=click.Path(exists=True, file_okay=False, readable=True))
 @click.option("--framework", default=None, help="Framework (auto-detected if omitted). e.g. nextjs, vite, django, rails")
 @click.option("--target", default=None, help="Deployment target. e.g. vercel, aws, gcp")
 @click.option("--output", "output_format", type=click.Choice(["console", "json", "gitlab", "codequality"]), default="console")
@@ -38,12 +38,12 @@ def scan(path, framework, target, output_format, scanners, no_reasoning, verbose
             sys.exit(2)
 
     detected = framework or detect_framework(path)
-    if detected:
+    if detected and output_format == "console":
         click.echo(f"Framework: {detected}")
 
     findings = run_scan(
         path=path,
-        framework=framework,
+        framework=detected,
         target=target,
         scanners=scanner_list,
         reasoning=not no_reasoning,
@@ -59,6 +59,7 @@ def scan(path, framework, target, output_format, scanners, no_reasoning, verbose
                 "scanner": f.scanner,
                 "file": f.file_path,
                 "line": f.line,
+                "column": f.column,
                 "description": f.description,
                 "context": f.context,
                 "reasoning": f.reasoning,

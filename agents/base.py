@@ -76,13 +76,13 @@ class BaseAgent(ABC):
 
     def read_lines(self, file_path: Path) -> list[tuple[int, str]]:
         try:
-            text = file_path.read_text(errors='replace')
+            text = file_path.read_text(encoding="utf-8-sig", errors='replace')
             return [(i + 1, line) for i, line in enumerate(text.splitlines())]
         except OSError:
             return []
 
     def rel_path(self, file_path: Path) -> str:
         try:
-            return str(file_path.relative_to(self.path))
+            return file_path.relative_to(self.path).as_posix()
         except ValueError:
-            return str(file_path)
+            return file_path.as_posix()

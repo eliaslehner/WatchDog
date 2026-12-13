@@ -28,8 +28,13 @@ def detect_framework(path: str) -> str | None:
     pkg_json = p / "package.json"
     if pkg_json.exists():
         try:
-            pkg = json.loads(pkg_json.read_text())
-            deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
+            pkg = json.loads(pkg_json.read_text(encoding="utf-8-sig"))
+            if not isinstance(pkg, dict):
+                return "node"
+            deps = set()
+            for section in ("dependencies", "devDependencies"):
+                if isinstance(pkg.get(section), dict):
+                    deps.update(pkg[section])
             if "next" in deps:
                 return "nextjs"
             if "nuxt" in deps:
@@ -41,7 +46,7 @@ def detect_framework(path: str) -> str | None:
             if "react-scripts" in deps:
                 return "create-react-app"
             return "node"
-        except (json.JSONDecodeError, OSError):
+        except (ValueError, OSError):
             return "node"
 
     if (p / "manage.py").exists():
@@ -76,14 +81,12 @@ def run_scan(
         agent = scanner_cls(path, framework=framework, target=target, exclude=exclude)
         findings.extend(agent.scan())
 
-    # Deduplicate by (file, line, scanner)
-    seen = set()
-    deduped = []
+    unique = {}
     for f in findings:
-        key = (f.file_path, f.line, f.scanner)
-        if key not in seen:
-            seen.add(key)
-            deduped.append(f)
+        previous = unique.get(f.identity)
+        if previous is None or f.severity.rank > previous.severity.rank:
+            unique[f.identity] = f
+    deduped = list(unique.values())
 
     if reasoning:
         from reasoning.claude_client import ClaudeClient

@@ -21,7 +21,7 @@ def test_scan_json_output():
     runner = CliRunner()
     result = runner.invoke(cli, ["scan", FIXTURE, "--no-reasoning", "--output", "json"])
     assert result.exit_code == 1
-    data = json.loads(result.output.split("Framework:")[1].split("\n", 1)[1])
+    data = json.loads(result.stdout)
     assert len(data) > 0
     assert all("severity" in item for item in data)
 
@@ -37,8 +37,10 @@ def test_scan_gitlab_output():
 def test_scan_codequality_output():
     runner = CliRunner()
     result = runner.invoke(cli, ["scan", FIXTURE, "--no-reasoning", "--output", "codequality"])
-    output = result.output.split("Framework:")[1].split("\n", 1)[1]
-    data = json.loads(output)
+    assert result.exit_code == 1
+    data = json.loads(result.stdout)
+    assert len({item["fingerprint"] for item in data}) == len(data)
+    assert all("\\" not in item["location"]["path"] for item in data)
     assert len(data) > 0
     assert all("fingerprint" in item for item in data)
 
@@ -81,3 +83,16 @@ def test_list_scanners():
     assert "secrets" in result.output
     assert "iac" in result.output
     assert "artifacts" in result.output
+
+
+def test_machine_formats_have_no_framework_banner(tmp_path):
+    for framework in ("go", "django", "nextjs"):
+        for output in ("json", "codequality", "gitlab"):
+            result = CliRunner().invoke(cli, [
+                "scan", str(tmp_path), "--no-reasoning", "--framework", framework, "--output", output,
+            ])
+            assert result.exit_code == 0
+            if output == "gitlab":
+                assert result.stdout.startswith("## WatchDog")
+            else:
+                assert json.loads(result.stdout) == []

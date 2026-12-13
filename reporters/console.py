@@ -1,6 +1,7 @@
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
+from rich.text import Text
 
 from models import Finding
 
@@ -20,7 +21,7 @@ def print_findings(findings: list[Finding], verbose: bool = False):
 
     sorted_findings = sorted(
         findings,
-        key=lambda x: ["critical", "warning", "info"].index(x.severity.value),
+        key=lambda x: -x.severity.rank,
     )
 
     if verbose:
@@ -35,7 +36,7 @@ def print_findings(findings: list[Finding], verbose: bool = False):
     summary = f"  {len(findings)} finding(s): {critical_count} critical, {warning_count} warning, {info_count} info"
     if critical_count:
         console.print(f"\n[red bold]{summary}[/red bold]")
-        console.print("[red]  Pipeline will be blocked.[/red]\n")
+        console.print("[red]  Scan failed (exit code 1).[/red]\n")
     else:
         console.print(f"\n{summary}\n")
 
@@ -44,7 +45,7 @@ def _print_table(console: Console, findings: list[Finding]):
     table = Table(title="WatchDog Scan Results")
     table.add_column("Severity")
     table.add_column("Scanner")
-    table.add_column("File")
+    table.add_column("File", overflow="fold", no_wrap=False)
     table.add_column("Line", justify="right")
     table.add_column("Description", max_width=60)
 
@@ -53,9 +54,9 @@ def _print_table(console: Console, findings: list[Finding]):
         table.add_row(
             f"[{style}]{f.severity.value.upper()}[/{style}]",
             f.scanner,
-            f.file_path,
-            str(f.line),
-            f.description,
+            Text(f.file_path, overflow="fold"),
+            str(f.line or "-"),
+            Text(f.description),
         )
 
     console.print()
@@ -66,13 +67,17 @@ def _print_verbose(console: Console, findings: list[Finding]):
     console.print()
     for f in findings:
         style = SEVERITY_STYLES.get(f.severity.value, "")
-        header = f"[{style}]{f.severity.value.upper()}[/{style}] {f.description}"
+        header = Text(f.severity.value.upper(), style=style)
         location = f"{f.file_path}:{f.line}" if f.line else f.file_path
+        if f.column:
+            location += f":{f.column}"
 
-        lines = [f"[dim]Scanner:[/dim] {f.scanner}", f"[dim]Location:[/dim] {location}"]
+        details = Text(f.description, overflow="fold")
+        details.append("\nScanner: ", "dim").append(f.scanner)
+        details.append("\nLocation: ", "dim").append(location)
         if f.context:
-            lines.append(f"[dim]Context:[/dim]  {f.context[:120]}")
+            details.append("\nContext: ", "dim").append(f.context[:120])
         if f.reasoning:
-            lines.append(f"[dim]Reasoning:[/dim] {f.reasoning}")
+            details.append("\nReasoning: ", "dim").append(f.reasoning)
 
-        console.print(Panel("\n".join(lines), title=header, border_style=style or "dim"))
+        console.print(Panel(details, title=header, title_align="left", border_style=style or "dim"))
