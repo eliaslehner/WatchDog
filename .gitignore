@@ -3,10 +3,20 @@
 __pycache__/
 *.pyc
 .env
-.env.local
+.env.*
+!.env.example
+!.env.sample
 *.egg-info/
 dist/
 build/
 .pytest_cache/
 .mypy_cache/
 watchdog-report.json
+
+# These demo files contain only synthetic values. Keep other local data ignored.
+!/gitlab/test-app/.env
+!/tests/fixtures/vulnerable_project/.env
+!/tests/fixtures/vulnerable_project/dist/
+/tests/fixtures/vulnerable_project/dist/*
+!/tests/fixtures/vulnerable_project/dist/bundle.js
+!/tests/fixtures/vulnerable_project/dist/bundle.js.map

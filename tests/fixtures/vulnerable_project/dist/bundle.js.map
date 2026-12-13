@@ -1,0 +1,1 @@
+{"version":3,"sources":["../src/config.js"],"names":[],"mappings":"AAAA","file":"bundle.js","sourcesContent":["const secret = 'AKIA0000111122223333';\nconst stripe = 'sk_live_abcdefghijklmnopqrstuv';\nexport default { secret, stripe };\n"]}
