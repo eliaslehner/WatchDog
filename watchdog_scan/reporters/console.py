@@ -45,11 +45,11 @@ def print_findings(findings: list[Finding], verbose: bool = False):
 
 def _print_table(console: Console, findings: list[Finding]):
     table = Table(title="WatchDog Scan Results")
-    table.add_column("Severity")
-    table.add_column("Scanner")
+    table.add_column("Severity", overflow="fold")
+    table.add_column("Scanner", overflow="fold")
     table.add_column("File", overflow="fold", no_wrap=False)
     table.add_column("Line", justify="right")
-    table.add_column("Description", max_width=60)
+    table.add_column("Description", max_width=60, overflow="fold")
 
     for f in findings:
         style = SEVERITY_STYLES.get(f.severity.value, "")
@@ -58,7 +58,7 @@ def _print_table(console: Console, findings: list[Finding]):
             f.scanner,
             Text(f.file_path, overflow="fold"),
             str(f.line or "-"),
-            Text(f.description + (" (possible false positive)" if f.false_positive else "")),
+            Text(f.description + (" (possible false positive)" if f.false_positive else ""), overflow="fold"),
         )
 
     console.print()

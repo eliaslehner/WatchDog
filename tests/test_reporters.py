@@ -133,3 +133,19 @@ def test_console_wraps_paths_and_handles_literal_brackets(capsys, monkeypatch):
     assert "…" not in output
     rows = (line.replace("│", "|") for line in output.splitlines())
     assert path in "".join(row.split("|")[3].strip() for row in rows if row.startswith("|"))
+
+
+def test_console_keeps_long_identifiers_without_ellipsis(capsys, monkeypatch):
+    from watchdog_scan.reporters.console import print_findings
+
+    monkeypatch.setenv("COLUMNS", "80")
+    identifier = "NEXT_PUBLIC_" + "X" * 60 + "_DATABASE_URL"
+    print_findings(
+        [
+            Finding(Severity.CRITICAL, "client-exposure", "frontend.jsx", 7, identifier),
+        ]
+    )
+    output = capsys.readouterr().out
+    assert "…" not in output
+    rows = (line.replace("│", "|") for line in output.splitlines())
+    assert identifier in "".join(row.split("|")[5].strip() for row in rows if row.startswith("|"))
