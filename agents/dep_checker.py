@@ -42,7 +42,7 @@ class DepChecker(BaseAgent):
     def _check_package_json(self) -> list[Finding]:
         findings = []
         pkg_file = self.path / 'package.json'
-        if not pkg_file.exists():
+        if pkg_file not in self.files:
             return findings
 
         try:
@@ -80,7 +80,7 @@ class DepChecker(BaseAgent):
     def _check_requirements_txt(self) -> list[Finding]:
         findings = []
         req_file = self.path / 'requirements.txt'
-        if not req_file.exists():
+        if req_file not in self.files:
             return findings
 
         for line_no, line in self.read_lines(req_file):

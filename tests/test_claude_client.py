@@ -1,5 +1,5 @@
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from models import Finding, Severity
 from reasoning.claude_client import ClaudeClient, _build_user_prompt, SYSTEM_PROMPT
@@ -47,14 +47,14 @@ def test_build_user_prompt_no_framework():
     assert json.loads(prompt)["findings"][0]["index"] == 0
 
 
-def test_skips_without_api_key():
-    with patch.dict("os.environ", {}, clear=True):
-        client = ClaudeClient()
-        client._api_key = None
-        findings = _sample_findings()
-        result = client.enrich_findings(findings, framework="django")
-        assert result == findings
-        assert result[0].reasoning == ""
+def test_skips_without_api_key(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    client = ClaudeClient()
+    findings = _sample_findings()
+    result = client.enrich_findings(findings, framework="django")
+    assert result == findings
+    assert result[0].reasoning == ""
 
 
 def test_enriches_findings_with_mock():

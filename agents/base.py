@@ -1,15 +1,8 @@
 from abc import ABC, abstractmethod
 from pathlib import Path
 
+from agents.scope import select_files
 from models import Finding
-
-
-IGNORE_DIRS = {
-    '.git', 'node_modules', '.venv', 'venv', '__pycache__',
-    '.tox', '.mypy_cache', '.pytest_cache', '.cache',
-    'vendor', '.terraform', 'coverage', '.nyc_output',
-    '.egg-info', '.eggs', 'site-packages',
-}
 
 BUILD_DIRS = {'.next', 'dist', 'build', 'out', '_site', 'public'}
 
@@ -39,11 +32,14 @@ SCANNABLE_NAMES = {
 class BaseAgent(ABC):
     name: str = "base"
 
-    def __init__(self, path: str, framework: str | None = None, target: str | None = None, exclude: list[str] | None = None):
+    def __init__(
+        self, path: str, framework: str | None = None, target: str | None = None,
+        exclude: list[str] | None = None, files: list[Path] | None = None,
+    ):
         self.path = Path(path)
         self.framework = framework
         self.target = target
-        self.exclude = set(exclude) if exclude else set()
+        self.files = files if files is not None else select_files(self.path, exclude)
 
     @abstractmethod
     def scan(self) -> list[Finding]:
@@ -55,20 +51,14 @@ class BaseAgent(ABC):
         include_build: bool = False,
         extensions: set[str] | None = None,
     ) -> list[Path]:
-        ignore = IGNORE_DIRS | self.exclude | (extra_ignore or set())
+        ignore = extra_ignore or set()
         if not include_build:
             ignore = ignore | BUILD_DIRS
         exts = extensions if extensions is not None else TEXT_SUFFIXES
 
         results = []
-        for item in self.path.rglob('*'):
-            if not item.is_file():
-                continue
-            try:
-                rel = item.relative_to(self.path)
-            except ValueError:
-                continue
-            if any(part in ignore for part in rel.parts):
+        for item in self.files:
+            if ignore.intersection(item.relative_to(self.path).parts[:-1]):
                 continue
             if item.name in SCANNABLE_NAMES or item.name.startswith('.env.') or item.suffix.lower() in exts:
                 results.append(item)

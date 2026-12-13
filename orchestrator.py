@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from agents.secret_scanner import SecretScanner
+from agents.scope import select_files
 from agents.client_exposure import ClientExposureAnalyzer
 from agents.env_tracer import EnvTracer
 from agents.config_checker import ConfigChecker
@@ -26,7 +27,7 @@ def detect_framework(path: str) -> str | None:
     p = Path(path)
 
     pkg_json = p / "package.json"
-    if pkg_json.exists():
+    if pkg_json.is_file() and not pkg_json.is_symlink():
         try:
             pkg = json.loads(pkg_json.read_text(encoding="utf-8-sig"))
             if not isinstance(pkg, dict):
@@ -68,6 +69,7 @@ def run_scan(
     scanners: list[str] | None = None,
     reasoning: bool = False,
     exclude: list[str] | None = None,
+    diff: str | None = None,
 ) -> list[Finding]:
     framework = framework or detect_framework(path)
 
@@ -77,8 +79,9 @@ def run_scan(
         active = SCANNER_MAP
 
     findings: list[Finding] = []
-    for name, scanner_cls in active.items():
-        agent = scanner_cls(path, framework=framework, target=target, exclude=exclude)
+    files = select_files(Path(path), exclude, diff)
+    for scanner_cls in active.values():
+        agent = scanner_cls(path, framework=framework, target=target, files=files)
         findings.extend(agent.scan())
 
     unique = {}
