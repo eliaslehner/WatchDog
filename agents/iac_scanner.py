@@ -1,59 +1,74 @@
+import json
 import re
+import shlex
+from pathlib import PurePosixPath
+
+import yaml
+from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
 from agents.base import BaseAgent
+from agents.secret_scanner import is_placeholder
 from models import Finding, Severity
 
-DOCKER_SECRET_PATTERNS = [
-    (re.compile(r'(?i)(?:ENV|ARG)\s+(?:\w*(?:PASSWORD|SECRET|TOKEN|KEY|CREDENTIAL)\w*)\s*=\s*\S+'),
-     "Hardcoded secret in Dockerfile ENV/ARG"),
-]
-
-COMPOSE_SECRET_PATTERNS = [
-    (re.compile(r'(?i)(?:PASSWORD|SECRET|TOKEN|KEY|CREDENTIAL|API_KEY)\s*[:=]\s*["\']?[A-Za-z0-9+/=_\-]{8,}["\']?'),
-     "Hardcoded secret in docker-compose"),
-]
-
-COMPOSE_SECURITY_PATTERNS = [
-    (re.compile(r'(?i)privileged:\s*true'), "Privileged container — full host access"),
-    (re.compile(r'(?i)network_mode:\s*["\']?host["\']?'), "Host network mode — no network isolation"),
-]
-
-TF_SECRET_PATTERNS = [
-    (re.compile(r'(?i)(?:password|secret|token|api_key)\s*=\s*"[^"]{8,}"'),
-     "Hardcoded secret in Terraform config"),
-    (re.compile(r'(?i)default\s*=\s*"[^"]{8,}"'),
-     None),  # Only flag if the variable name is sensitive
-]
-
+SENSITIVE = re.compile(r"password|passwd|secret|token|key|credential|database_url|redis_url", re.I)
+DOCKER_ASSIGNMENT = re.compile(r"""(\w+)\s*=\s*("[^"]*"|'[^']*'|\S+)""")
+TF_VARIABLE = re.compile(r'^\s*variable\s+"([^"]+)"\s*\{')
+TF_ASSIGNMENT = re.compile(r'^\s*([\w-]+)\s*=\s*"([^"]+)"')
 TF_SECURITY_PATTERNS = [
-    (re.compile(r'''(?i)cidr_blocks\s*=\s*\[?\s*"0\.0\.0\.0/0"\s*\]?'''),
-     "Security group open to 0.0.0.0/0 (entire internet)"),
-    (re.compile(r'(?i)publicly_accessible\s*=\s*true'),
-     "Resource is publicly accessible"),
-    (re.compile(r'(?i)encryption\s*=\s*false'),
-     "Encryption explicitly disabled"),
-    (re.compile(r'(?i)encrypted\s*=\s*false'),
-     "Encryption explicitly disabled"),
+    (re.compile(r'cidr_blocks\s*=\s*\[[^]]*"0\.0\.0\.0/0"'), "Security group open to 0.0.0.0/0"),
+    (re.compile(r'publicly_accessible\s*=\s*true'), "Resource is publicly accessible"),
+    (re.compile(r'encrypt(?:ion|ed)\s*=\s*false'), "Encryption explicitly disabled"),
 ]
+K8S_FLAGS = {
+    "privileged": ("true", "Privileged container in k8s manifest"),
+    "runAsUser": ("0", "Container runs as root"),
+    "hostNetwork": ("true", "Pod uses host network"),
+    "hostPID": ("true", "Pod shares host PID namespace"),
+    "allowPrivilegeEscalation": ("true", "Privilege escalation allowed"),
+}
+COMPOSE_FLAGS = {
+    "privileged": ("true", "Privileged container in docker-compose"),
+    "network_mode": ("host", "Host network mode in docker-compose"),
+}
 
-K8S_SECRET_PATTERN = re.compile(
-    r'(?i)(?:password|secret|token|api[-_]?key)\s*:\s*["\']?[A-Za-z0-9+/=_\-]{8,}["\']?'
-)
 
-K8S_SECURITY_PATTERNS = [
-    (re.compile(r'(?i)privileged:\s*true'), "Privileged container in k8s manifest"),
-    (re.compile(r'(?i)runAsUser:\s*0\b'), "Container runs as root"),
-    (re.compile(r'(?i)hostNetwork:\s*true'), "Pod uses host network"),
-    (re.compile(r'(?i)hostPID:\s*true'), "Pod shares host PID namespace"),
-    (re.compile(r'(?i)allowPrivilegeEscalation:\s*true'), "Privilege escalation allowed"),
-]
+def _literal(value: str) -> bool:
+    value = value.strip().strip("\"'")
+    return bool(value) and not is_placeholder(value) and not value.startswith(("$", "{{"))
 
-PLACEHOLDER = re.compile(
-    r'(?i)(?:example|placeholder|changeme|your[-_]|xxx|TODO|FIXME|\$\{|<[^>]+>)'
-)
 
-IAC_EXTENSIONS = {'.tf', '.hcl', '.tfvars', '.yaml', '.yml'}
-IAC_NAMES = {'Dockerfile', 'docker-compose.yml', 'docker-compose.yaml'}
+def _copies_env(arguments: str) -> bool:
+    arguments = re.sub(r"^(?:--\S+\s+)+", "", arguments)
+    try:
+        parts = json.loads(arguments) if arguments.startswith("[") else shlex.split(arguments)
+    except ValueError:
+        return False
+    if not isinstance(parts, list):
+        return False
+    for part in parts[:-1]:  # The destination may be named .env without copying a secret.
+        if isinstance(part, str):
+            name = PurePosixPath(part).name
+            if name in {".env", ".env*"} or (name.startswith(".env.") and name not in {".env.example", ".env.sample"}):
+                return True
+    return False
+
+
+def _mappings(root):
+    # Compose nodes instead of constructing objects. Preserve source positions
+    # and visit each node once, even with recursive aliases.
+    pending = [(None, root)]
+    seen = set()
+    while pending:
+        parent, node = pending.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, MappingNode):
+            fields = {k.value: v for k, v in node.value if isinstance(k, ScalarNode)}
+            yield parent, fields
+            pending.extend(reversed(list(fields.items())))
+        elif isinstance(node, SequenceNode):
+            pending.extend((parent, child) for child in reversed(node.value))
 
 
 class IacScanner(BaseAgent):
@@ -61,112 +76,100 @@ class IacScanner(BaseAgent):
 
     def scan(self) -> list[Finding]:
         findings = []
-        for fpath in self.walk_files():
-            if fpath.name == 'Dockerfile':
-                findings.extend(self._scan_docker(fpath))
-            elif fpath.name in ('docker-compose.yml', 'docker-compose.yaml'):
-                findings.extend(self._scan_k8s_or_compose(fpath))
-            elif fpath.suffix.lower() in {'.tf', '.hcl', '.tfvars'}:
-                findings.extend(self._scan_terraform(fpath))
-            elif fpath.suffix.lower() in {'.yaml', '.yml'}:
-                findings.extend(self._scan_k8s_or_compose(fpath))
+        for file in self.walk_files(extensions={".tf", ".hcl", ".tfvars", ".yaml", ".yml"}):
+            if file.name == "Dockerfile":
+                findings.extend(self._scan_docker(file))
+            elif file.suffix.lower() in {".tf", ".hcl", ".tfvars"}:
+                findings.extend(self._scan_terraform(file))
+            elif file.suffix.lower() in {".yaml", ".yml"}:
+                findings.extend(self._scan_yaml(file))
         return findings
 
-    def _scan_docker(self, fpath) -> list[Finding]:
-        findings = []
-        for line_no, line in self.read_lines(fpath):
-            for pattern, desc in DOCKER_SECRET_PATTERNS:
-                match = pattern.search(line)
-                if match and not PLACEHOLDER.search(line):
-                    findings.append(Finding(
-                        severity=Severity.CRITICAL,
-                        scanner=self.name,
-                        file_path=self.rel_path(fpath),
-                        line=line_no,
-                        description=desc,
-                        context="[redacted]",
-                    ))
-        return findings
+    def _scan_docker(self, file):
+        path = self.rel_path(file)
+        for line_no, line in self.read_lines(file):
+            instruction = line.strip().split(maxsplit=1)
+            if len(instruction) < 2:
+                continue
+            command, args = instruction[0].upper(), instruction[1]
+            if command in {"ENV", "ARG"}:
+                pairs = DOCKER_ASSIGNMENT.findall(args)
+                if command == "ENV" and not pairs and len(args.split(maxsplit=1)) == 2:
+                    pairs = [args.split(maxsplit=1)]
+                for key, value in pairs:
+                    if SENSITIVE.search(key) and _literal(value):
+                        yield Finding(Severity.CRITICAL, self.name, path, line_no,
+                                      f"Hardcoded secret in Dockerfile {command} '{key}'")
+            elif command == "USER" and re.match(r"(?:root|0)(?:\s|:|$)", args, re.I):
+                yield Finding(Severity.WARNING, self.name, path, line_no, "Dockerfile selects USER root")
+            elif command in {"COPY", "ADD"} and _copies_env(args):
+                yield Finding(Severity.CRITICAL, self.name, path, line_no, f"Dockerfile {command} includes .env")
 
-    def _scan_terraform(self, fpath) -> list[Finding]:
-        findings = []
-        for line_no, line in self.read_lines(fpath):
-            for pattern, desc in TF_SECRET_PATTERNS:
-                if desc and pattern.search(line) and not PLACEHOLDER.search(line):
-                    findings.append(Finding(
-                        severity=Severity.CRITICAL,
-                        scanner=self.name,
-                        file_path=self.rel_path(fpath),
-                        line=line_no,
-                        description=desc,
-                        context="[redacted]",
-                    ))
-
-            for pattern, desc in TF_SECURITY_PATTERNS:
+    def _scan_terraform(self, file):
+        path = self.rel_path(file)
+        sensitive_variable = False
+        for line_no, line in self.read_lines(file):
+            if line.lstrip().startswith(("#", "//")):
+                continue
+            variable = TF_VARIABLE.match(line)
+            if variable:
+                sensitive_variable = bool(SENSITIVE.search(variable.group(1)))
+                line = line[variable.end():]
+            assignment = TF_ASSIGNMENT.match(line)
+            if assignment:
+                key, value = assignment.groups()
+                if (SENSITIVE.search(key) or (key == "default" and sensitive_variable)) and _literal(value):
+                    yield Finding(Severity.CRITICAL, self.name, path, line_no, "Hardcoded secret in Terraform config")
+            if "}" in line:
+                sensitive_variable = False
+            for pattern, description in TF_SECURITY_PATTERNS:
                 if pattern.search(line):
-                    findings.append(Finding(
-                        severity=Severity.WARNING,
-                        scanner=self.name,
-                        file_path=self.rel_path(fpath),
-                        line=line_no,
-                        description=desc,
-                        context="[redacted]",
-                    ))
-        return findings
+                    yield Finding(Severity.WARNING, self.name, path, line_no, description)
 
-    def _scan_k8s_or_compose(self, fpath) -> list[Finding]:
-        findings = []
-        content = ''
+    def _scan_yaml(self, file):
+        path = self.rel_path(file)
         try:
-            content = fpath.read_text(errors='replace')
-        except OSError:
-            return findings
+            content = file.read_text(encoding="utf-8-sig", errors="replace")
+            for root in yaml.compose_all(content, Loader=yaml.SafeLoader):
+                if not isinstance(root, MappingNode):
+                    continue
+                names = {k.value for k, _ in root.value if isinstance(k, ScalarNode)}
+                compose = "services" in names
+                if not compose and not {"apiVersion", "kind"}.intersection(names):
+                    continue
+                flags = COMPOSE_FLAGS if compose else K8S_FLAGS
+                for parent, fields in _mappings(root):
+                    for key, node in fields.items():
+                        if isinstance(node, ScalarNode) and key in flags:
+                            expected, description = flags[key]
+                            if node.value.lower() == expected:
+                                yield Finding(Severity.WARNING, self.name, path, node.start_mark.line + 1, description)
+                    if compose and "environment" in fields:
+                        yield from self._compose_env(path, fields["environment"])
+                    elif not compose:
+                        if parent == "env" and isinstance(fields.get("name"), ScalarNode):
+                            candidates = [(fields["name"].value, fields.get("value"))]
+                        elif parent in {"data", "stringData"}:
+                            candidates = fields.items()
+                        else:
+                            continue
+                        for key, node in candidates:
+                            if isinstance(node, ScalarNode) and SENSITIVE.search(key) and _literal(node.value):
+                                yield Finding(Severity.WARNING, self.name, path, node.start_mark.line + 1,
+                                              "Hardcoded secret in k8s manifest", column=node.start_mark.column + 1)
+        except (OSError, yaml.YAMLError, RecursionError):
+            return
 
-        is_compose = 'services:' in content and ('image:' in content or 'build:' in content)
-        is_k8s = 'apiVersion:' in content or 'kind:' in content
-
-        for line_no, line in self.read_lines(fpath):
-            if is_compose:
-                for pattern, desc in COMPOSE_SECRET_PATTERNS:
-                    if pattern.search(line) and not PLACEHOLDER.search(line):
-                        findings.append(Finding(
-                            severity=Severity.CRITICAL,
-                            scanner=self.name,
-                            file_path=self.rel_path(fpath),
-                            line=line_no,
-                            description=desc,
-                            context="[redacted]",
-                        ))
-                for pattern, desc in COMPOSE_SECURITY_PATTERNS:
-                    if pattern.search(line):
-                        findings.append(Finding(
-                            severity=Severity.WARNING,
-                            scanner=self.name,
-                            file_path=self.rel_path(fpath),
-                            line=line_no,
-                            description=desc,
-                            context="[redacted]",
-                        ))
-
-            if is_k8s:
-                if K8S_SECRET_PATTERN.search(line) and not PLACEHOLDER.search(line):
-                    findings.append(Finding(
-                        severity=Severity.WARNING,
-                        scanner=self.name,
-                        file_path=self.rel_path(fpath),
-                        line=line_no,
-                        description="Possible hardcoded secret in k8s manifest",
-                        context="[redacted]",
-                    ))
-                for pattern, desc in K8S_SECURITY_PATTERNS:
-                    if pattern.search(line):
-                        findings.append(Finding(
-                            severity=Severity.WARNING,
-                            scanner=self.name,
-                            file_path=self.rel_path(fpath),
-                            line=line_no,
-                            description=desc,
-                            context="[redacted]",
-                        ))
-
-        return findings
+    def _compose_env(self, path, env):
+        if isinstance(env, MappingNode):
+            pairs = [(key.value, value.value, value) for key, value in env.value
+                     if isinstance(key, ScalarNode) and isinstance(value, ScalarNode)]
+        elif isinstance(env, SequenceNode):
+            pairs = [(*item.value.split("=", 1), item) for item in env.value
+                     if isinstance(item, ScalarNode) and "=" in item.value]
+        else:
+            return
+        for key, value, node in pairs:
+            if SENSITIVE.search(key) and _literal(value):
+                yield Finding(Severity.CRITICAL, self.name, path, node.start_mark.line + 1,
+                              "Hardcoded secret in docker-compose", column=node.start_mark.column + 1)
