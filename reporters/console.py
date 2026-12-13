@@ -56,7 +56,7 @@ def _print_table(console: Console, findings: list[Finding]):
             f.scanner,
             Text(f.file_path, overflow="fold"),
             str(f.line or "-"),
-            Text(f.description),
+            Text(f.description + (" (possible false positive)" if f.false_positive else "")),
         )
 
     console.print()
@@ -79,5 +79,7 @@ def _print_verbose(console: Console, findings: list[Finding]):
             details.append("\nContext: ", "dim").append(f.context[:120])
         if f.reasoning:
             details.append("\nReasoning: ", "dim").append(f.reasoning)
+        if f.false_positive:
+            details.append("\nPossible false positive. Verify manually.", "italic")
 
         console.print(Panel(details, title=header, title_align="left", border_style=style or "dim"))

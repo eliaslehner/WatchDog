@@ -22,6 +22,7 @@ class Finding:
     context: str = ""
     reasoning: str = ""
     column: int = 0
+    false_positive: bool = False
 
     def __post_init__(self):
         self.file_path = self.file_path.replace("\\", "/").removeprefix("./")

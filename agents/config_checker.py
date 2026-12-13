@@ -60,7 +60,7 @@ class ConfigChecker(BaseAgent):
                     file_path=self.rel_path(fpath),
                     line=line_no,
                     description=desc,
-                    context=stripped[:120],
+                    context="[redacted]",
                 ))
 
         for pattern, desc in CORS_PATTERNS:
@@ -71,7 +71,7 @@ class ConfigChecker(BaseAgent):
                     file_path=self.rel_path(fpath),
                     line=line_no,
                     description=desc,
-                    context=stripped[:120],
+                    context="[redacted]",
                 ))
 
         for pattern, desc in SECURITY_HEADER_PATTERNS:
@@ -82,7 +82,7 @@ class ConfigChecker(BaseAgent):
                     file_path=self.rel_path(fpath),
                     line=line_no,
                     description=desc,
-                    context=stripped[:120],
+                    context="[redacted]",
                 ))
 
         for pattern, desc in ERROR_EXPOSURE_PATTERNS:
@@ -93,7 +93,7 @@ class ConfigChecker(BaseAgent):
                     file_path=self.rel_path(fpath),
                     line=line_no,
                     description=desc,
-                    context=stripped[:120],
+                    context="[redacted]",
                 ))
 
         return findings

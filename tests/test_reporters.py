@@ -25,15 +25,26 @@ def test_mr_comment_shows_critical_count():
     assert "1 critical" in comment
 
 
-def test_mr_comment_blocks_pipeline_on_critical():
+def test_mr_comment_reports_scan_failure_on_critical():
     comment = format_mr_comment(_findings())
-    assert "Pipeline blocked" in comment
+    assert "Scan failed" in comment
 
 
 def test_mr_comment_no_block_without_critical():
     findings = [Finding(Severity.WARNING, "config", "f.py", 1, "DEBUG on")]
     comment = format_mr_comment(findings)
-    assert "Pipeline blocked" not in comment
+    assert "Scan failed" not in comment
+
+
+def test_markdown_omits_raw_context_and_escapes_generated_text():
+    finding = Finding(Severity.CRITICAL, "secrets", "a.py", 1, "Password", "password=private_value")
+    finding.false_positive = True
+    finding.reasoning = "check @all\n/close <img> " + "ghp_" + "a" * 36
+    comment = format_mr_comment([finding])
+    assert "private_value" not in comment
+    assert "ghp_" not in comment
+    assert "Possible false positive" in comment
+    assert "@all" not in comment and "\n/close" not in comment and "<img>" not in comment
 
 
 def test_mr_comment_includes_reasoning():

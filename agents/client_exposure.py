@@ -92,7 +92,7 @@ class ClientExposureAnalyzer(BaseAgent):
                             file_path=self.rel_path(fpath),
                             line=line_no,
                             description=f"Server env var '{var_name}' referenced in client-side file",
-                            context=line.strip()[:120],
+                            context="[redacted]",
                         ))
 
                 for match in IMPORT_ENV_PATTERN.finditer(line):
@@ -104,7 +104,7 @@ class ClientExposureAnalyzer(BaseAgent):
                             file_path=self.rel_path(fpath),
                             line=line_no,
                             description=f"Sensitive env var '{var_name}' accessed via import.meta.env in client code",
-                            context=line.strip()[:120],
+                            context="[redacted]",
                         ))
 
         return findings

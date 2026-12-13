@@ -1,3 +1,7 @@
+import html
+import re
+
+from agents.secret_scanner import redact
 from models import Finding, Severity
 
 SEVERITY_EMOJI = {
@@ -19,7 +23,7 @@ def format_mr_comment(findings: list[Finding]) -> str:
 
     if critical:
         parts.append(f"**{len(critical)} critical** | {len(warnings)} warning | {len(info)} info\n")
-        parts.append("> **Pipeline blocked** — critical findings must be resolved before merge.\n")
+        parts.append("> **Scan failed** (exit code 1). Review critical findings before merging.\n")
     else:
         parts.append(f"{len(warnings)} warning | {len(info)} info\n")
 
@@ -42,18 +46,26 @@ def format_mr_comment(findings: list[Finding]) -> str:
     return "\n".join(parts)
 
 
+def _literal(text: str) -> str:
+    clean = html.escape(redact(" ".join(text.split())), quote=False).replace("@", "&#64;")
+    return re.sub(r"([\\`*_{}\[\]()|!~])", r"\\\1", clean)
+
+
 def _format_finding(f: Finding) -> str:
     emoji = SEVERITY_EMOJI.get(f.severity.value, "")
-    location = f"`{f.file_path}:{f.line}`" if f.line else f"`{f.file_path}`"
+    location = " ".join(redact(f.file_path).split()).replace("`", "'")
+    if f.line:
+        location += f":{f.line}"
+        if f.column:
+            location += f":{f.column}"
 
-    lines = [f"- {emoji} **{f.description}** ({f.scanner})"]
-    lines.append(f"  {location}")
-
-    if f.context:
-        lines.append(f"  `{f.context[:100]}`")
+    lines = [f"- {emoji} **{_literal(f.description)}** ({_literal(f.scanner)})"]
+    lines.append(f"  `{location}`")
 
     if f.reasoning:
-        lines.append(f"  > {f.reasoning}")
+        lines.append(f"  > {_literal(f.reasoning)}")
+    if f.false_positive:
+        lines.append("  > Possible false positive. Verify manually.")
 
     lines.append("")
     return "\n".join(lines)

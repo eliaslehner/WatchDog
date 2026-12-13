@@ -84,7 +84,7 @@ class IacScanner(BaseAgent):
                         file_path=self.rel_path(fpath),
                         line=line_no,
                         description=desc,
-                        context=line.strip()[:120],
+                        context="[redacted]",
                     ))
         return findings
 
@@ -99,7 +99,7 @@ class IacScanner(BaseAgent):
                         file_path=self.rel_path(fpath),
                         line=line_no,
                         description=desc,
-                        context=line.strip()[:120],
+                        context="[redacted]",
                     ))
 
             for pattern, desc in TF_SECURITY_PATTERNS:
@@ -110,7 +110,7 @@ class IacScanner(BaseAgent):
                         file_path=self.rel_path(fpath),
                         line=line_no,
                         description=desc,
-                        context=line.strip()[:120],
+                        context="[redacted]",
                     ))
         return findings
 
@@ -135,7 +135,7 @@ class IacScanner(BaseAgent):
                             file_path=self.rel_path(fpath),
                             line=line_no,
                             description=desc,
-                            context=line.strip()[:120],
+                            context="[redacted]",
                         ))
                 for pattern, desc in COMPOSE_SECURITY_PATTERNS:
                     if pattern.search(line):
@@ -145,7 +145,7 @@ class IacScanner(BaseAgent):
                             file_path=self.rel_path(fpath),
                             line=line_no,
                             description=desc,
-                            context=line.strip()[:120],
+                            context="[redacted]",
                         ))
 
             if is_k8s:
@@ -156,7 +156,7 @@ class IacScanner(BaseAgent):
                         file_path=self.rel_path(fpath),
                         line=line_no,
                         description="Possible hardcoded secret in k8s manifest",
-                        context=line.strip()[:120],
+                        context="[redacted]",
                     ))
                 for pattern, desc in K8S_SECURITY_PATTERNS:
                     if pattern.search(line):
@@ -166,7 +166,7 @@ class IacScanner(BaseAgent):
                             file_path=self.rel_path(fpath),
                             line=line_no,
                             description=desc,
-                            context=line.strip()[:120],
+                            context="[redacted]",
                         ))
 
         return findings

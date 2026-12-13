@@ -66,7 +66,7 @@ def run_scan(
     framework: str | None = None,
     target: str | None = None,
     scanners: list[str] | None = None,
-    reasoning: bool = True,
+    reasoning: bool = False,
     exclude: list[str] | None = None,
 ) -> list[Finding]:
     framework = framework or detect_framework(path)

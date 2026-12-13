@@ -31,7 +31,7 @@ def test_scan_gitlab_output():
     result = runner.invoke(cli, ["scan", FIXTURE, "--no-reasoning", "--output", "gitlab"])
     assert result.exit_code == 1
     assert "## WatchDog Security Scan" in result.output
-    assert "Pipeline blocked" in result.output
+    assert "Scan failed" in result.output
 
 
 def test_scan_codequality_output():
@@ -96,3 +96,18 @@ def test_machine_formats_have_no_framework_banner(tmp_path):
                 assert result.stdout.startswith("## WatchDog")
             else:
                 assert json.loads(result.stdout) == []
+
+
+def test_offline_by_default_and_no_raw_source_in_reports(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "never-used")
+    (tmp_path / "Dockerfile").write_text("ENV DB_PASSWORD=private_value_123 # private_comment")
+    (tmp_path / "settings.py").write_text('DEBUG=True  # private_comment\npassword="private_value_123"')
+    with patch("reasoning.claude_client.ClaudeClient") as client:
+        for output in ("json", "codequality", "gitlab", "console"):
+            result = CliRunner().invoke(cli, ["scan", str(tmp_path), "--output", output, "-v"])
+            assert result.exit_code == 1
+            assert "private_value_123" not in result.stdout
+            assert "private_comment" not in result.stdout
+        client.assert_not_called()

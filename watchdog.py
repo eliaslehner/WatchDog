@@ -2,12 +2,9 @@ import json
 import sys
 
 import click
-from dotenv import load_dotenv
 
 from orchestrator import run_scan, detect_framework, SCANNER_MAP
 from reporters.console import print_findings
-
-load_dotenv()
 
 
 @click.group()
@@ -22,10 +19,10 @@ def cli():
 @click.option("--target", default=None, help="Deployment target. e.g. vercel, aws, gcp")
 @click.option("--output", "output_format", type=click.Choice(["console", "json", "gitlab", "codequality"]), default="console")
 @click.option("--scanners", default=None, help="Comma-separated scanner names. e.g. secrets,client-exposure,artifacts")
-@click.option("--no-reasoning", is_flag=True, default=False, help="Skip Claude reasoning step")
+@click.option("--reasoning/--no-reasoning", default=False, help="Opt in to paid Claude review (default: offline).")
 @click.option("--verbose", "-v", is_flag=True, default=False, help="Show detailed findings with context and reasoning")
 @click.option("--exclude", multiple=True, help="Directory names to exclude from scanning (repeatable)")
-def scan(path, framework, target, output_format, scanners, no_reasoning, verbose, exclude):
+def scan(path, framework, target, output_format, scanners, reasoning, verbose, exclude):
     """Scan a project directory for security issues."""
     scanner_list = None
     if scanners:
@@ -46,7 +43,7 @@ def scan(path, framework, target, output_format, scanners, no_reasoning, verbose
         framework=detected,
         target=target,
         scanners=scanner_list,
-        reasoning=not no_reasoning,
+        reasoning=reasoning,
         exclude=list(exclude) if exclude else None,
     )
 
@@ -63,6 +60,7 @@ def scan(path, framework, target, output_format, scanners, no_reasoning, verbose
                 "description": f.description,
                 "context": f.context,
                 "reasoning": f.reasoning,
+                "false_positive": f.false_positive,
             }
             for f in findings
         ]
